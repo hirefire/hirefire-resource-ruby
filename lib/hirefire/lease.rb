@@ -6,6 +6,7 @@ require "json"
 module HireFire
   class Lease
     TTL_BOUNDS = 5..3600
+    DROP_WAIT = 60
     SAMPLE_FREQUENCY_BOUNDS = 1..3600
     MAX_JOB_QUEUES = 256
 
@@ -124,6 +125,7 @@ module HireFire
     def drop_grant
       clear_grant
       @process_id = SecureRandom.uuid
+      @expires_at = Clock.monotonic + [DROP_WAIT, 3 * @ttl].max
       @configuration.once.log(:info, :lease_grant_dropped) do
         "[HireFire] Lease grant dropped: this process cannot sample the plan " \
           "(no local job-queue samplers and no executable plan adapter)."

@@ -320,6 +320,41 @@ class HireFire::LeaseTest < Minitest::Test
     assert_requested request
   end
 
+  def test_a_process_that_dropped_a_grant_asks_again_after_the_drop_wait
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "true", "HireFire-Lease-TTL" => "5"})
+
+    Timecop.freeze(Time.at(1000)) { lease.request_if_due(hold: ->(_) { false }) }
+    Timecop.freeze(Time.at(1059)) { lease.request_if_due(hold: ->(_) { false }) }
+    assert_requested :post, "https://data.hirefire.io/metrics/lease", times: 1
+
+    Timecop.freeze(Time.at(1060)) { lease.request_if_due(hold: ->(_) { true }) }
+    assert_requested :post, "https://data.hirefire.io/metrics/lease", times: 2
+    assert lease.granted?
+  end
+
+  def test_the_drop_wait_is_three_times_a_ttl_that_makes_it_longer
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "true", "HireFire-Lease-TTL" => "30"})
+
+    Timecop.freeze(Time.at(1000)) { lease.request_if_due(hold: ->(_) { false }) }
+    Timecop.freeze(Time.at(1089)) { lease.request_if_due(hold: ->(_) { false }) }
+    assert_requested :post, "https://data.hirefire.io/metrics/lease", times: 1
+
+    Timecop.freeze(Time.at(1090)) { lease.request_if_due(hold: ->(_) { false }) }
+    assert_requested :post, "https://data.hirefire.io/metrics/lease", times: 2
+  end
+
+  def test_a_process_that_is_denied_the_lease_asks_again_after_its_ttl
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "false", "HireFire-Lease-TTL" => "5"})
+
+    Timecop.freeze(Time.at(1000)) { lease.request_if_due(hold: ->(_) { false }) }
+    Timecop.freeze(Time.at(1005)) { lease.request_if_due(hold: ->(_) { false }) }
+
+    assert_requested :post, "https://data.hirefire.io/metrics/lease", times: 2
+  end
+
   def test_hold_false_drops_grant_without_sampling
     stub_request(:post, "https://data.hirefire.io/metrics/lease")
       .to_return(status: 200, headers: {

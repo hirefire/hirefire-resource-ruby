@@ -2008,7 +2008,7 @@ class HireFire::DispatcherTest < Minitest::Test
     end
 
     Timecop.freeze(Time.at(1000)) { session.renew }
-    Timecop.freeze(Time.at(1005)) { session.renew }
+    Timecop.freeze(Time.at(1060)) { session.renew }
 
     assert_equal 2, ids.uniq.size
     assert_equal 1, log.string.scan("Lease grant dropped").size

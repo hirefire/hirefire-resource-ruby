@@ -566,11 +566,19 @@ class HireFire::Source::CPU::UsageTest < Minitest::Test
     assert_equal [3.0, :cgroup_v1], Usage.reading
   end
 
-  def test_stat_ticks_needs_both_the_user_and_the_system_time
+  def test_stat_ticks_needs_the_times_of_the_process_and_of_its_children
     assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 abc 250 0 0 20 0 1 0 9 0 0")
     assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 def 0 0 20 0 1 0 9 0 0")
+    assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250 ghi 0 20 0 1 0 9 0 0")
+    assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250 0 jkl 20 0 1 0 9 0 0")
     assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500")
-    assert_equal 750, Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250")
+    assert_nil Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250 4000")
+    assert_equal 750, Usage.stat_ticks("1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250 0 0")
+  end
+
+  def test_stat_ticks_counts_the_time_of_children_the_process_waited_for
+    line = "7 (resque worker) S 1 1 1 0 -1 0 0 0 0 0 500 250 4000 300 20 0 1 0 100 0 0"
+    assert_equal 5050, Usage.stat_ticks(line)
   end
 
   def test_a_cgroup_quota_of_one_unit_and_a_period_of_one_unit_are_read

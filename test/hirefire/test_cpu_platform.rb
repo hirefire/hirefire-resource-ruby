@@ -125,7 +125,7 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
 
     seconds, source = Usage.reading
     assert_equal :proc, source
-    assert_in_delta 52.88, seconds, DELTA
+    assert_in_delta 53.13, seconds, DELTA
   end
 
   def test_cedar_oneoff_zero_tick_ps_run_stays_on_proc

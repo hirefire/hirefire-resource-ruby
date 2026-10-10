@@ -64,12 +64,8 @@ module HireFire
           close = content.rindex(")")
           return unless close
 
-          fields = content[(close + 1)..].split
-          utime = Integer(fields[11], 10, exception: false)
-          stime = Integer(fields[12], 10, exception: false)
-          return if utime.nil? || stime.nil?
-
-          utime + stime
+          ticks = content[(close + 1)..].split[11, 4].to_a.map { |field| Integer(field, 10, exception: false) }
+          ticks.sum if ticks.size == 4 && ticks.all?
         end
 
         def clock_ticks

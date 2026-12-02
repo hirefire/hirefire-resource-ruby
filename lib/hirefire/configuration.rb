@@ -42,7 +42,9 @@ module HireFire
     end
 
     def token
-      value = (@token.nil? ? ENV["HIREFIRE_TOKEN"] : @token).to_s.strip
+      return Env["HIREFIRE_TOKEN"] if @token.nil?
+
+      value = @token.to_s.strip
       value unless value.empty?
     end
 

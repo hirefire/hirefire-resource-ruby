@@ -140,6 +140,30 @@ class HireFireTest < Minitest::Test
     HireFire::Dispatcher.const_set(:TICK, original_tick)
   end
 
+  def test_boot_returns_for_a_name_variable_that_is_not_valid_utf8
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    HireFire::Dispatcher.any_instance.stubs(:start)
+
+    {"HIREFIRE_SERVICE_NAME" => "web\xFF", "DYNO" => "web\xFF.1", "RENDER_SERVICE_NAME" => "web\xFF"}.each do |key, value|
+      ENV[key] = value
+
+      assert_equal "web\uFFFD", HireFire::Identity.resolve
+      HireFire.boot
+      ENV[key] = nil
+    end
+  end
+
+  def test_boot_returns_for_a_token_variable_that_is_not_valid_utf8
+    ENV["HIREFIRE_TOKEN"] = "token\xFF"
+    ENV["DYNO"] = "web.1"
+    HireFire::Dispatcher.any_instance.stubs(:start)
+
+    HireFire.boot
+    HireFire.configure { |config| config.dyno(:worker) { 1 } }
+
+    assert_equal "token\uFFFD", HireFire.configuration.token
+  end
+
   def test_configure_does_not_start_the_dispatcher_in_a_one_off_dyno
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     HireFire::Dispatcher.any_instance.expects(:start).never

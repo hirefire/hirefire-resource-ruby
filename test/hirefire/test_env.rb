@@ -22,6 +22,20 @@ class HireFire::EnvTest < Minitest::Test
     end
   end
 
+  def test_a_value_that_is_not_valid_utf8_is_read_with_the_replacement_character
+    ENV[NAME] = " web\xFF\xC3 "
+
+    assert_equal "web\uFFFD\uFFFD", HireFire::Env[NAME]
+    assert_predicate HireFire::Env[NAME], :valid_encoding?
+  end
+
+  def test_a_value_that_arrives_as_binary_text_is_read_as_utf8
+    ENV.stubs(:[]).with(NAME).returns("caf\xC3\xA9 ".b)
+
+    assert_equal "café", HireFire::Env[NAME]
+    assert_equal Encoding::UTF_8, HireFire::Env[NAME].encoding
+  end
+
   def test_a_value_is_read_without_its_surrounding_whitespace
     ENV[NAME] = "  web \n"
 

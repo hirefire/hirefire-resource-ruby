@@ -36,6 +36,18 @@ class HireFire::LogTest < Minitest::Test
     end
   end
 
+  def test_verbose_reads_a_value_without_its_surrounding_whitespace
+    ENV["HIREFIRE_VERBOSE"] = " false\n"
+
+    refute HireFire::Log.verbose?
+  end
+
+  def test_verbose_is_on_for_a_value_that_is_not_valid_utf8
+    ENV["HIREFIRE_VERBOSE"] = "\xFF"
+
+    assert HireFire::Log.verbose?
+  end
+
   def test_verbose_is_on_for_any_other_value
     %w[1 true yes on].each do |value|
       ENV["HIREFIRE_VERBOSE"] = value

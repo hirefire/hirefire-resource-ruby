@@ -16,8 +16,8 @@ module HireFire
     end
 
     def verbose?
-      value = ENV["HIREFIRE_VERBOSE"].to_s
-      !value.empty? && !%w[0 false no].include?(value.downcase)
+      value = Env["HIREFIRE_VERBOSE"]
+      !value.nil? && !%w[0 false no].include?(value.downcase)
     end
 
     def safe(logger, level, message)

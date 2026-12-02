@@ -467,6 +467,17 @@ class HireFire::ClientTest < Minitest::Test
     ENV.delete("HIREFIRE_DATA_URL")
   end
 
+  def test_a_data_url_that_is_not_valid_utf8_fails_the_request_with_the_same_reason
+    ENV["HIREFIRE_DATA_URL"] = "https://collector\xFF.example.com"
+
+    error = assert_raises(HireFire::Errors::RequestError) do
+      HireFire::Client.new(HireFire.configuration).submit_samples("[]")
+    end
+    assert_equal "HIREFIRE_DATA_URL must be an http or https URL with a host.", error.message
+  ensure
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
   def test_a_data_url_that_is_not_an_http_url_with_a_host_fails_the_request_with_a_reason
     ["collector.example.com", "ftp://collector.example.com", "https://", "ht tp://collector.example.com", "//collector.example.com"].each do |url|
       ENV["HIREFIRE_DATA_URL"] = url

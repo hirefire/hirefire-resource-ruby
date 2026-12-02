@@ -578,6 +578,25 @@ class HireFire::MiddlewareTest < Minitest::Test
     assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
   end
 
+  def test_a_request_in_a_one_off_dyno_is_not_measured_and_starts_nothing
+    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+    HireFire.configure do |config|
+      config.dyno(:web)
+    end
+    HireFire::Dispatcher.any_instance.expects(:start).never
+
+    Timecop.freeze Time.at(1_700_000_001) do
+      %w[run.4821 release.7310].each do |dyno|
+        ENV["DYNO"] = dyno
+        request = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")
+        @middleware.call(request)
+      end
+    end
+
+    assert_empty HireFire.configuration.buffer.flush
+    refute HireFire.configuration.rqt_enabled?
+  end
+
   def test_an_internal_failure_does_not_break_the_request
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
 

@@ -106,7 +106,7 @@ module HireFire
     def sample_request_queue_time(value)
       source = @request_source
       if source.nil?
-        return unless token
+        return if token.nil? || Identity.one_off?
 
         mark_http_active!
         source = http_source

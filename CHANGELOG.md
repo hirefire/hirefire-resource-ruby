@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Official Rails support is 7+, Sinatra support is 3+, and Hanami support is 2+. 1.x named no versions.
 - Process names may be any non-empty string up to 128 bytes. The 1.x letter-start charset and 63-character cap are gone. An invalid name raises `ArgumentError` (1.x raised `HireFire::Worker::InvalidDynoNameError`).
 - `config.dyno` without a sampler raises `HireFire::Errors::MissingSamplerError` except when the name is `web` (1.x raised `HireFire::Worker::MissingDynoBlockError`). Duplicate dyno names raise `DuplicateDynoError`.
+- Requests to HireFire carry `User-Agent: hirefire-resource-ruby/<version>`. 1.x sent `Ruby`, the default of Net::HTTP.
 
 ### Deprecated
 

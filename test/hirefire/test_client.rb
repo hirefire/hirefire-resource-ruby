@@ -504,6 +504,26 @@ class HireFire::ClientTest < Minitest::Test
     assert_requested request
   end
 
+  def test_submit_samples_names_the_library_and_its_version_as_the_user_agent
+    request = stub_request(:post, "https://data.hirefire.io/metrics/ingest")
+      .with(headers: {"User-Agent" => "hirefire-resource-ruby/#{HireFire::VERSION}"})
+      .to_return(status: 200)
+
+    client.submit_samples("[]")
+
+    assert_requested request
+  end
+
+  def test_request_lease_names_the_library_and_its_version_as_the_user_agent
+    request = stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .with(headers: {"User-Agent" => "hirefire-resource-ruby/#{HireFire::VERSION}"})
+      .to_return(status: 200)
+
+    client.request_lease("abc123")
+
+    assert_requested request
+  end
+
   def test_request_lease_sends_the_agent_header
     request = stub_request(:post, "https://data.hirefire.io/metrics/lease")
       .with(headers: {"HireFire-Agent" => "Ruby-#{HireFire::VERSION}"})

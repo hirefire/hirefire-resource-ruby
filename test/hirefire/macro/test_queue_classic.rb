@@ -62,6 +62,26 @@ class HireFire::Macro::QCTest < Minitest::Test
     [120, 60, 120, 0].zip(latencies) { |expected, latency| assert_in_delta expected, latency, LATENCY_DELTA }
   end
 
+  def test_with_a_database_of_its_own_the_macro_reads_through_the_queue_classic_connection
+    QC::Queue.new("default").enqueue_at(1.minute.ago.to_i, "BasicJob.perform")
+    QC::Queue.new("mailer").enqueue_at(2.minutes.ago.to_i, "BasicJob.perform")
+    shared = ::QC.default_conn_adapter
+    ENV["QC_RAILS_DATABASE"] = "false"
+    ENV["QC_DATABASE_URL"] = database_url
+    ::QC.default_conn_adapter = nil
+    ActiveRecord::Base.expects(:connection_pool).never
+
+    macro = HireFire::Macro::QC
+    assert_equal [2, 1], [macro.job_queue_size, macro.job_queue_size(:mailer)]
+    assert_equal 0, macro.job_queue_working
+    assert_in_delta 120, macro.job_queue_latency, LATENCY_DELTA
+  ensure
+    ENV["QC_RAILS_DATABASE"] = nil
+    ENV["QC_DATABASE_URL"] = nil
+    ::QC.default_conn_adapter.disconnect unless ::QC.default_conn_adapter.equal?(shared)
+    ::QC.default_conn_adapter = shared
+  end
+
   def test_job_queue_latency_with_scheduled_job
     QC::Queue.new("default").enqueue_at(1.minute.from_now.to_i, "BasicJob.perform")
     QC::Queue.new("mailer").enqueue_at(1.minute.ago.to_i, "BasicJob.perform")
@@ -381,11 +401,13 @@ class HireFire::Macro::QCTest < Minitest::Test
 
   private
 
-  def without_active_record(code)
+  def database_url
     database = Rails.configuration.database_configuration[Rails.env]
-    url = "postgres://#{database["username"]}:#{database["password"]}@#{database["host"]}:#{database["port"]}/#{database["database"]}"
+    "postgres://#{database["username"]}:#{database["password"]}@#{database["host"]}:#{database["port"]}/#{database["database"]}"
+  end
 
-    ruby_child(<<~RUBY, "DATABASE_URL" => url)
+  def without_active_record(code)
+    ruby_child(<<~RUBY, "DATABASE_URL" => database_url)
       require "queue_classic"
       require "hirefire-resource"
       #{code}

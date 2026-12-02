@@ -77,6 +77,12 @@ module HireFire
 
       private
 
+      def with_connection
+        return yield(nil) if ENV["QC_RAILS_DATABASE"] == "false"
+
+        super
+      end
+
       def filter_by_queues_if_any(queues, style:)
         placeholders = (style == :ar) ? ["?"] * queues.size : (1..queues.size).map { |i| "$#{i}" }
         "AND q_name IN (#{placeholders.join(", ")})" if queues.any?

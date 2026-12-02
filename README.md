@@ -30,7 +30,7 @@ The test suite runs against the newest release of each supported major version o
 
 **Documentation:**
 
-Changelog lives in [CHANGELOG.md](CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
+Changelog lives in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-ruby/blob/master/CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
 
 ## Upgrading from 1.x
 
@@ -41,7 +41,7 @@ Version 2.0 pushes metrics to HireFire, where 1.x answered a poll. The app sends
 - **Lines that can go:** `config.dyno(:web)` without a block, which does nothing now. `config.log_queue_metrics = true`, once the manager uses HireFire Request Queue Time in place of Logplex Request Queue Time.
 - **Metrics that read differently:** Good Job `job_queue_size` includes running jobs, and `skip_working: true` leaves them out. Job queue latency of Delayed Job, Que, and Queue Classic measures waiting jobs only.
 
-Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+Every change is listed in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-ruby/blob/master/CHANGELOG.md).
 
 ## Development
 

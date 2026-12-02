@@ -2471,6 +2471,22 @@ class HireFire::DispatcherTest < Minitest::Test
     assert_equal 5, HireFire::Dispatcher::BACKOFF_DOUBLINGS
   end
 
+  def test_a_failed_dispatch_whose_error_message_has_invalid_bytes_counts_as_a_failure_and_backs_off
+    stub_lease
+    attempts = []
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do |_request|
+      attempts << Time.now.to_i
+      raise SocketError, "getaddrinfo: \xE9chec"
+    end
+    configure_web_only
+
+    (1000..1020).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
+
+    assert_equal [1000, 1002, 1006, 1014], attempts
+    assert_includes log.string, "Dispatch error: HireFire::Errors::RequestError: " \
+      "Network error (SocketError: getaddrinfo: \uFFFDchec).\n"
+  end
+
   def test_a_successful_dispatch_ends_the_longer_interval
     stub_lease
     attempts = []

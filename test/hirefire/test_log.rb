@@ -55,6 +55,103 @@ class HireFire::LogTest < Minitest::Test
     assert_includes text, "redis://***@127.0.0.1:6379/0"
   end
 
+  def test_format_error_hides_a_password_that_holds_a_slash_or_an_at_sign
+    {
+      "redis://:p/ss@host" => "redis://***@host",
+      "rediss://:pa@ss@host:6380/1" => "rediss://***@host:6380/1",
+      "amqp://user:p@ss/w@rd@broker/vhost failed" => "amqp://***@broker/vhost failed"
+    }.each do |message, hidden|
+      assert_equal "RuntimeError: #{hidden}", format_message(message)
+    end
+  end
+
+  def test_format_error_hides_the_credentials_of_every_url_and_stops_at_whitespace
+    assert_equal "RuntimeError: a://***@h b://***@i", format_message("a://u:p@h b://v:q@i")
+    assert_equal "RuntimeError: see https://a.example/x and mail me@b.example",
+      format_message("see https://a.example/x and mail me@b.example")
+  end
+
+  def test_format_error_writes_line_breaks_and_tabs_as_their_short_escapes
+    assert_equal 'RuntimeError: a b\tc\nd\re', format_message("a b\tc\nd\re")
+  end
+
+  def test_format_error_writes_control_and_separator_characters_as_escapes_by_code_point
+    {
+      "x\u0000y\u000Bz\u000C\e\u007F" => 'x\x00y\x0bz\x0c\x1b\x7f',
+      "nbsp\u00A0nel\u0085shy\u00AD" => 'nbsp\xa0nel\x85shy\xad',
+      "ls\u2028ps\u2029zw\u200Bbom\uFEFF" => 'ls\u2028ps\u2029zw\u200bbom\ufeff',
+      "em\u2003sp ogham\u1680wide\u3000" => 'em\u2003sp ogham\u1680wide\u3000',
+      "tag\u{E0001}pua\uE000max\u{10FFFF}" => 'tag\U000e0001pua\ue000max\U0010ffff'
+    }.each do |message, escaped|
+      assert_equal "RuntimeError: #{escaped}", format_message(message)
+    end
+  end
+
+  def test_format_error_keeps_printable_text_and_the_space
+    message = "café \uFFFD 日本語 back\\slash 'quoted' \"twice\""
+
+    assert_equal "RuntimeError: #{message}", format_message(message)
+  end
+
+  def test_format_error_hides_credentials_before_it_escapes_so_a_line_break_ends_a_url
+    assert_equal 'RuntimeError: amqp://host\nadmin@example.com', format_message("amqp://host\nadmin@example.com")
+  end
+
+  def test_format_error_replaces_invalid_bytes
+    assert_equal "RuntimeError: getaddrinfo: \uFFFDchec \uFFFD", format_message("getaddrinfo: \xE9chec \xFF")
+  end
+
+  def test_format_error_hides_credentials_in_a_message_with_invalid_bytes
+    assert_equal "RuntimeError: redis://***@host \uFFFD", format_message("redis://user:secret@host \xFF")
+  end
+
+  def test_format_error_reads_binary_text_as_utf8
+    assert_equal "RuntimeError: café \uFFFD", format_message("café \xFF".b)
+  end
+
+  def test_format_error_converts_a_message_in_another_encoding
+    assert_equal "RuntimeError: café", format_message("café".encode(Encoding::ISO_8859_1))
+    assert_equal "RuntimeError: café redis://***@host", format_message("café redis://u:p@host".encode(Encoding::UTF_16LE))
+  end
+
+  def test_format_error_replaces_what_another_encoding_cannot_convert
+    assert_equal "RuntimeError: ab\uFFFD", format_message("abc".encode(Encoding::UTF_16LE).byteslice(0, 5))
+  end
+
+  def test_format_error_shows_a_message_that_is_not_a_string
+    assert_equal "RuntimeError: 12", format_message(12)
+    assert_equal "RuntimeError: RuntimeError", format_message(nil)
+    assert_equal "RuntimeError: [:a, 1]", format_message([:a, 1])
+  end
+
+  class MessageRaisesError < StandardError
+    def message
+      raise "no message"
+    end
+  end
+
+  def test_format_error_names_the_class_when_the_message_cannot_be_read
+    assert_equal "HireFire::LogTest::MessageRaisesError: (cannot be shown)",
+      HireFire::Log.format_error(MessageRaisesError.new)
+  end
+
+  def test_format_error_does_not_raise_for_a_message_that_cannot_be_converted
+    unreadable = Object.new
+    unreadable.define_singleton_method(:to_s) { raise "no text" }
+
+    assert_equal "RuntimeError: (cannot be shown)", format_message(unreadable)
+    assert_equal "RuntimeError: (cannot be shown)", format_message(String.new("abc", encoding: Encoding::UTF_7))
+  end
+
+  def test_format_error_does_not_raise_for_an_object_that_is_not_an_error
+    assert_equal "(cannot be shown): (cannot be shown)", HireFire::Log.format_error(BasicObject.new)
+    assert_equal "String: (cannot be shown)", HireFire::Log.format_error("text")
+  end
+
+  def format_message(message)
+    HireFire::Log.format_error(RuntimeError.new(message))
+  end
+
   def test_safe_returns_logger_result_on_success
     logger = Object.new
     logger.define_singleton_method(:info) { |msg| "logged:#{msg}" }

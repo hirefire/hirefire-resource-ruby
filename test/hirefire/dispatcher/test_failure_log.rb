@@ -26,6 +26,13 @@ class HireFire::Dispatcher::FailureLogTest < Minitest::Test
     assert_equal 1, @failure_log.count
   end
 
+  def test_a_failure_whose_message_has_invalid_bytes_is_counted_and_logged
+    @failure_log.failed(RuntimeError.new("down \xFF"))
+
+    assert_equal ["[HireFire] Dispatch error: RuntimeError: down \uFFFD"], lines
+    assert_equal 1, @failure_log.count
+  end
+
   def test_a_failure_inside_the_interval_is_counted_and_not_logged
     fail_at(0)
     fail_at(59.9)

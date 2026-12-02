@@ -130,22 +130,37 @@ class HireFire::LogTest < Minitest::Test
     end
   end
 
+  class NameRaisesError < StandardError
+    def self.to_s
+      raise "no name"
+    end
+  end
+
   def test_format_error_names_the_class_when_the_message_cannot_be_read
-    assert_equal "HireFire::LogTest::MessageRaisesError: (cannot be shown)",
+    assert_equal "an error that cannot be shown (HireFire::LogTest::MessageRaisesError)",
       HireFire::Log.format_error(MessageRaisesError.new)
+  end
+
+  def test_format_error_names_the_class_when_the_class_does_not_give_its_name
+    assert_equal "an error that cannot be shown (HireFire::LogTest::NameRaisesError)",
+      HireFire::Log.format_error(NameRaisesError.new("text"))
   end
 
   def test_format_error_does_not_raise_for_a_message_that_cannot_be_converted
     unreadable = Object.new
     unreadable.define_singleton_method(:to_s) { raise "no text" }
 
-    assert_equal "RuntimeError: (cannot be shown)", format_message(unreadable)
-    assert_equal "RuntimeError: (cannot be shown)", format_message(String.new("abc", encoding: Encoding::UTF_7))
+    assert_equal "an error that cannot be shown (RuntimeError)", format_message(unreadable)
+  end
+
+  def test_format_error_reads_the_bytes_of_an_encoding_that_has_no_converter
+    assert_equal "RuntimeError: abc redis://***@host",
+      format_message(String.new("abc redis://u:p@host", encoding: Encoding::UTF_7))
   end
 
   def test_format_error_does_not_raise_for_an_object_that_is_not_an_error
-    assert_equal "(cannot be shown): (cannot be shown)", HireFire::Log.format_error(BasicObject.new)
-    assert_equal "String: (cannot be shown)", HireFire::Log.format_error("text")
+    assert_equal "an error that cannot be shown (BasicObject)", HireFire::Log.format_error(BasicObject.new)
+    assert_equal "an error that cannot be shown (String)", HireFire::Log.format_error("text")
   end
 
   def format_message(message)

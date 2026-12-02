@@ -7,10 +7,12 @@ module HireFire
     CREDENTIALS = %r{(://)\S*@}
     UNPRINTABLE = /[\p{C}\p{Z}&&[^ ]]/
     SHORT_ESCAPES = {"\n" => '\n', "\r" => '\r', "\t" => '\t'}.freeze
-    UNSHOWN = "(cannot be shown)"
+    UNSHOWN = "an error that cannot be shown (%s)"
 
     def format_error(error)
-      "#{shown { error.class }}: #{shown { error.message }}"
+      "#{clean(error.class.to_s)}: #{clean(error.message.to_s)}"
+    rescue StandardError, ScriptError
+      format(UNSHOWN, clean(type_name(error)))
     end
 
     def verbose?
@@ -26,15 +28,19 @@ module HireFire
 
     private
 
-    def shown
-      utf8(yield.to_s).gsub(CREDENTIALS, '\1***@').gsub(UNPRINTABLE) { |char| escape(char) }
-    rescue StandardError, ScriptError
-      UNSHOWN
+    def clean(text)
+      utf8(text).gsub(CREDENTIALS, '\1***@').gsub(UNPRINTABLE) { |char| escape(char) }
+    end
+
+    def type_name(error)
+      Module.instance_method(:to_s).bind_call(Kernel.instance_method(:class).bind_call(error))
     end
 
     def utf8(text)
       text = text.b.force_encoding(Encoding::UTF_8) if text.encoding == Encoding::BINARY
       text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "\uFFFD")
+    rescue EncodingError
+      text.b.force_encoding(Encoding::UTF_8).scrub
     end
 
     def escape(char)

@@ -54,11 +54,13 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Po
 
 ## Release
 
-1. Update `HireFire::VERSION` in `lib/hirefire/version.rb` (prerelease: RubyGems form, e.g. `2.0.0.rc1`).
-2. If root `Gemfile` or gemspec development dependencies changed, update root `Gemfile.lock` with `bundle install`. Appraisal `gemfiles/*.gemfile.lock` files are gitignored so CI re-resolves each matrix cell to the latest minor/patch on its major.
-3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (today's date) and add a fresh empty `## [Unreleased]` above it.
+A release is a tag on `master`, and Continuous Integration builds, checks, and publishes the gem. A release candidate takes the same steps with a prerelease version.
+
+1. Update `HireFire::VERSION` in `lib/hirefire/version.rb` (release candidate: RubyGems form, e.g. `2.0.0.rc1`).
+2. Run `bundle install`. The root `Gemfile.lock` holds the version of the gem, and CI installs with a frozen lockfile, so every job fails until the two agree. Appraisal `gemfiles/*.gemfile.lock` files are gitignored so CI re-resolves each matrix cell to the latest minor/patch on its major.
+3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0.rc1] - 2026-12-10`) and add a fresh empty `## [Unreleased]` above it. After a release candidate, move what `## [Unreleased]` gained into the section of the candidate and rename that heading, so that one section holds every change of the release.
 4. Commit changes with `git commit`.
-5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0.rc1`). The publish job requires the tag to point at `origin/master`.
+5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0.rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
 6. Push the new git tag. Continuous Integration will handle the distribution process. Prereleases are not installed by default (`gem install` needs `--pre` or a pin).
 
 ## License

@@ -101,6 +101,19 @@ class HireFire::SamplerTest < Minitest::Test
     assert_includes @log.string, 'NilClass("")'
   end
 
+  def test_a_number_that_converts_to_no_finite_number_is_dropped_and_named_in_the_log
+    values = [BigDecimal("1e400"), Rational(10**400), BigDecimal("NaN"), Complex(1, 0)].each
+    HireFire.configuration.dyno(:worker) { values.next }
+
+    4.times { sample_plan(local("worker")) }
+
+    assert_empty buffer.flush
+    assert_equal 4, @log.string.scan('The sampler for "worker" returned').size
+    assert_includes @log.string, 'returned BigDecimal("0.1e401"), expected a non-negative number. Sample dropped.'
+    assert_includes @log.string, 'returned Complex("1+0i"), expected a non-negative number. Sample dropped.'
+    refute_includes @log.string, "raised"
+  end
+
   def test_a_sampler_that_raises_is_logged_without_its_credentials_and_the_next_entry_is_sampled
     HireFire.configuration.dyno(:Worker) { raise "redis://user:secret@localhost:6379/0 down" }
     HireFire.configuration.dyno(:mailer) { 18 }

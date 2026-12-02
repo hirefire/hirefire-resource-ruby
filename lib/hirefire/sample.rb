@@ -5,7 +5,10 @@ module HireFire
     extend self
 
     def valid?(value)
-      value.is_a?(Numeric) && value.finite? && value >= 0
+      return false unless value.is_a?(Numeric) && value.real?
+
+      number = coerce(value)
+      number.finite? && number >= 0
     end
 
     def coerce(value)

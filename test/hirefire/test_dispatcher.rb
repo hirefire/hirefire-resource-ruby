@@ -686,6 +686,61 @@ class HireFire::DispatcherTest < Minitest::Test
     assert_empty bodies
   end
 
+  def hirefire_lines
+    log.string.lines.map { |line| line[/\[HireFire\].*/] }
+  end
+
+  def test_a_cpu_reading_that_raises_is_logged_once_a_minute_and_its_recovery_once
+    HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(1.0)
+    HireFire::Source::CPU::Usage.stubs(:reading)
+      .raises(RuntimeError, "no cgroup").then.raises(RuntimeError, "no cgroup").then.raises(RuntimeError, "no cgroup")
+      .then.returns([0.0, :cgroup_v2])
+    capture_ingest_bodies
+    configure_cpu_only("clock")
+
+    [1000.0, 1001.0, 1060.0, 1061.0, 1062.0].each do |second|
+      HireFire::Clock.stubs(:monotonic).returns(second)
+      Timecop.freeze(Time.at(second)) { session.report }
+    end
+
+    assert_equal [
+      "[HireFire] CPU sample error: RuntimeError: no cgroup",
+      "[HireFire] CPU sample error: RuntimeError: no cgroup (3 failed attempts in a row)",
+      "[HireFire] CPU sample recovered after 3 failed attempts."
+    ], hirefire_lines
+  end
+
+  def test_a_tick_with_two_raising_cpu_sources_counts_one_failure_and_still_reads_the_others
+    first = stub
+    first.stubs(:sample).raises(RuntimeError, "first down").then.raises(RuntimeError, "first down").then.returns(nil)
+    second = stub
+    second.stubs(:sample).raises(RuntimeError, "second down").then.raises(RuntimeError, "second down").then.returns(nil)
+    third = mock
+    third.expects(:sample).times(3)
+    HireFire.configuration.stubs(:active_cpu_sources).returns([first, second, third])
+    capture_ingest_bodies
+
+    3.times { session.report }
+
+    assert_equal [
+      "[HireFire] CPU sample error: RuntimeError: first down",
+      "[HireFire] CPU sample recovered after 2 failed attempts."
+    ], hirefire_lines
+  end
+
+  def test_an_error_of_a_cpu_source_that_is_no_standard_error_is_logged_by_the_guard_of_the_tick
+    source = stub
+    source.stubs(:sample).raises(NotImplementedError, "no clock")
+    HireFire.configuration.stubs(:active_cpu_sources).returns([source])
+    bodies = capture_ingest_bodies
+    HireFire.configuration.buffer.sample("worker", :jqs, 3)
+
+    session.report
+
+    assert_equal ["[HireFire] NotImplementedError: no clock"], hirefire_lines
+    assert_equal 1, bodies.size
+  end
+
   def test_cpu_samples_are_not_repopulated_on_dispatch_failure
     HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(1.0)
     HireFire::Source::CPU::Usage.stubs(:reading).returns([0.0, :cgroup_v2], [0.5, :cgroup_v2])

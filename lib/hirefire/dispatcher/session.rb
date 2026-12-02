@@ -31,6 +31,7 @@ module HireFire
         @dispatch_failures = FailureLog.new("Dispatch", configuration)
         @lease_failures = FailureLog.new("Lease request", configuration)
         @payload_drops = FailureLog.new("Metrics payload", configuration)
+        @cpu_failures = FailureLog.new("CPU sample", configuration)
         @sampler = Sampler.new(configuration)
         @once = Once.new(configuration)
       end
@@ -73,7 +74,7 @@ module HireFire
       end
 
       def report
-        guard { configuration.active_cpu_sources.each { |source| guard { source.sample } } }
+        guard { sample_cpu }
         dispatch_if_due
       end
 
@@ -149,6 +150,16 @@ module HireFire
 
       def pause(seconds = TICK)
         @mutex.synchronize { @wake.wait(@mutex, seconds) if @live }
+      end
+
+      def sample_cpu
+        failure = nil
+        configuration.active_cpu_sources.each do |source|
+          source.sample
+        rescue => e
+          failure ||= e
+        end
+        failure ? @cpu_failures.failed(failure) : @cpu_failures.recovered
       end
 
       def guard

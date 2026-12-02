@@ -350,14 +350,53 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:mailer_notification, skip_working: true)
   end
 
-  def test_job_queue_size_leaves_claimed_jobs_of_a_paused_queue_out
+  def test_job_queue_size_counts_the_claimed_jobs_of_a_paused_queue
     insert_claimed_job(BasicJob)
     insert_claimed_job(BasicJob, queue: :mailer)
+    BasicJob.perform_later
+    BasicJob.set(wait_until: 1.minute.ago).perform_later
     pause_queue(:default)
 
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
-    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:default)
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:default)
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:default, :mailer)
+    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+  end
+
+  def test_a_paused_queue_named_by_a_wildcard_counts_its_claimed_jobs_alone
+    insert_claimed_job(BasicJob, queue: :mailer_notification)
+    BasicJob.set(queue: :mailer_notification).perform_later
+    BasicJob.set(queue: :mailer_newsletter).perform_later
+    pause_queue(:mailer_notification)
+
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:"mailer_*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mailer_*", skip_working: true)
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mailer_*")
+  end
+
+  def test_job_queue_size_with_skip_working_reads_zero_for_a_paused_queue
+    insert_claimed_job(BasicJob)
+    BasicJob.perform_later
+    BasicJob.set(queue: :mailer).perform_later
+    pause_queue(:default)
+
+    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:default, skip_working: true)
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(skip_working: true)
+  end
+
+  def test_a_paused_queue_counts_its_waiting_jobs_again_once_resumed
+    insert_claimed_job(BasicJob)
+    BasicJob.perform_later
+    Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
+    pause_queue(:default)
+
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:default)
+    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+
+    resume_queue(:default)
+    assert_equal 3, HireFire::Macro::SolidQueue.job_queue_size(:default)
+    assert_in_delta 60, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
   end
 
   def test_job_queue_working_idle_is_zero
@@ -380,14 +419,28 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_working(:default, :mailer)
   end
 
-  def test_job_queue_working_excludes_paused_queues
+  def test_job_queue_working_counts_the_claimed_jobs_of_a_paused_queue
     insert_claimed_job(BasicJob)
     insert_claimed_job(BasicJob, queue: :mailer)
     pause_queue(:default)
 
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working
-    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_working(:default)
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_working
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:default)
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:mailer)
+  end
+
+  def test_job_queue_working_reads_no_paused_queues
+    insert_claimed_job(BasicJob)
+    pause_queue(:default)
+    reads = 0
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      reads += 1 if payload[:sql].match?(/\ASELECT "solid_queue_pauses"."queue_name" FROM/)
+    end
+
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:default)
+    assert_equal 0, reads
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
   end
 
   def test_job_queue_working_expands_wildcards
@@ -459,6 +512,27 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
 
     flushed = buffer.flush
     assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
+    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
+  end
+
+  def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
+    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
+    buffer = HireFire.configuration.buffer
+    buffer.flush
+
+    insert_claimed_job(BasicJob)
+    BasicJob.perform_later
+    BasicJob.perform_later
+    pause_queue(:default)
+
+    sample_plan("name" => "worker", "adapter" => "solid_queue", "strategy" => "jqs", "queues" => ["default"], "options" => {})
+    flushed = buffer.flush
+    assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
+    assert_nil flushed.dig("worker", "wrk")
+
+    sample_plan("name" => "worker", "adapter" => "solid_queue", "strategy" => "jqs", "queues" => ["default"], "options" => {"skip_working" => true})
+    flushed = buffer.flush
+    assert_equal 0, flushed.dig("worker", "jqs")&.values&.last
     assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
   end
 

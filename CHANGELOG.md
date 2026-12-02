@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Good Job `job_queue_size` now includes running jobs. 1.x counted waiting jobs only.
 - Job queue latency for Delayed Job, Que, and Queue Classic measures waiting jobs only, as it does for Sidekiq. 1.x also measured jobs that were already running.
 - Solid Queue blocked executions are no longer included in size or latency.
+- Solid Queue `job_queue_size` counts the jobs being processed in a paused queue until they finish. Its waiting jobs stay out of size and latency. 1.x left a paused queue out completely.
 - Resque `job_queue_size` no longer counts the job of a worker whose heartbeat has expired. 1.x counted it until Resque removed the worker.
 - The deprecated `.queue` methods are aliases of `job_queue_size`, and the deprecated Sidekiq `.latency` is an alias of `job_queue_latency`. Existing calls keep working with the same arguments, and the aliases stay for the whole 2.x line.
 - Bunny `.queue` no longer creates a missing queue and counts it as 0. `durable` and `x-max-priority` have no effect, and a call without queue names raises.

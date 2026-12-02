@@ -30,7 +30,7 @@ module HireFire
 
       def job_queue_latency(*queues)
         with_connection(::SolidQueue::Record) do
-          queues, now = determine_queues(queues), Time.now
+          queues, now = waiting_queues(queues), Time.now
 
           [ready_latency(queues, now: now), scheduled_latency(queues, now: now)].max
         end
@@ -39,7 +39,8 @@ module HireFire
       def job_queue_size(*queues, skip_working: false)
         with_connection(::SolidQueue::Record) do
           queues = determine_queues(queues)
-          size = ready_size(queues) + scheduled_size(queues)
+          waiting = queues - paused_queues
+          size = ready_size(waiting) + scheduled_size(waiting)
 
           skip_working ? size : size + claimed_size(queues)
         end
@@ -47,8 +48,7 @@ module HireFire
 
       def job_queue_working(*queues)
         with_connection(::SolidQueue::Record) do
-          queues = determine_queues(queues)
-          claimed_size(queues)
+          claimed_size(determine_queues(queues))
         end
       end
 
@@ -71,7 +71,11 @@ module HireFire
       def determine_queues(queues)
         queues = normalize_queues(queues, allow_empty: true)
 
-        Set.new(queues.empty? ? registered_queues : expand_wildcards(queues)) - paused_queues
+        Set.new(queues.empty? ? registered_queues : expand_wildcards(queues))
+      end
+
+      def waiting_queues(queues)
+        determine_queues(queues) - paused_queues
       end
 
       def paused_queues

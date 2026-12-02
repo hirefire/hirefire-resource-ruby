@@ -36,5 +36,3 @@ A change that survives every test is either a missing test or a change that cann
 ## Results
 
 No result is committed to this repository: no test output, coverage, mutation record, fault or soak number, and no report built from them. Every script writes under `tools/results/`, which git ignores. `TOOLS_RUN=<name>` sends a run to `tools/results/<name>/`.
-
-Results worth keeping are stored in the canon, under `hirefire-resource/ruby-audit/results/`, without paths of the machine that produced them.

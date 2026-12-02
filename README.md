@@ -32,6 +32,17 @@ The test suite runs against the newest release of each supported major version o
 
 Changelog lives in [CHANGELOG.md](CHANGELOG.md). Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI during installation.
 
+## Upgrading from 1.x
+
+Version 2.0 pushes metrics to HireFire, where 1.x answered a poll. The app sends them to `data.hirefire.io` over HTTPS, so a network policy that limits outbound traffic has to allow that host.
+
+- **Requirements:** Ruby 3.1 or later. Sidekiq 7, Good Job 3, Que 1, and Solid Queue 1 or later, and Mongoid 9 for Delayed Job on Mongoid.
+- **Required changes:** None. A 1.x configuration runs unchanged.
+- **Lines that can go:** `config.dyno(:web)` without a block, which does nothing now. `config.log_queue_metrics = true`, once the manager uses HireFire Request Queue Time in place of Logplex Request Queue Time.
+- **Metrics that read differently:** Good Job `job_queue_size` includes running jobs, and `skip_working: true` leaves them out. Job queue latency of Delayed Job, Que, and Queue Classic measures waiting jobs only.
+
+Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Development
 
 Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). PostgreSQL, MongoDB, Redis, and RabbitMQ for the macro tests run in containers, and mise installs the pinned Ruby versions from `.tool-versions` (Ruby 3.1.7 is included so the 3.1 CI cell can run locally). `bin/services up` starts them on Docker-assigned free host ports recorded in a git-ignored `.env` (read by the test suite). `bin/services down` stops them and removes `.env`. Because the ports are assigned fresh at startup, multiple worktrees can run side by side without conflicting with each other or with any system-wide databases.

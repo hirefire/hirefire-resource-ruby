@@ -505,8 +505,57 @@ class HireFire::Source::CPU::UsageTest < Minitest::Test
 
   def test_read_returns_nil_when_the_file_disappears_between_check_and_read
     File.stubs(:readable?).returns(true)
-    File.stubs(:read).raises(Errno::ENOENT)
+    File.stubs(:binread).raises(Errno::ENOENT)
     assert_nil Usage.read("/proc/1/stat")
+  end
+
+  def with_proc_stat(*lines)
+    Dir.mktmpdir("proc") do |directory|
+      paths = lines.each_with_index.map do |line, index|
+        File.join(directory, index.to_s).tap { |path| File.binwrite(path, line) }
+      end
+      Dir.stubs(:glob).with(Usage::PROC_STAT_GLOB).returns(paths)
+      Usage.stubs(:clock_ticks).returns(100)
+      yield
+    end
+  end
+
+  def with_default_external(encoding)
+    original = Encoding.default_external
+    verbose, $VERBOSE = $VERBOSE, nil
+    Encoding.default_external = encoding
+    yield
+  ensure
+    Encoding.default_external = original
+    $VERBOSE = verbose
+  end
+
+  def test_a_process_name_that_the_kernel_cut_inside_a_character_is_read_and_counted
+    with_proc_stat(
+      "1 (ruby) S 0 1 1 0 -1 0 0 0 0 0 500 250 0 0 20 0 1 0 9 0 0\n",
+      "2 (worker-日本\xE8\xAA) S 1 1 1 0 -1 0 0 0 0 0 150 100 0 0 20 0 1 0 9 0 0\n",
+      "3 (worker-日本\xE8\xAA\n"
+    ) do
+      assert_in_delta 10.0, Usage.proc_namespace_seconds, 0.0001
+    end
+  end
+
+  def test_a_process_name_outside_ascii_is_read_and_counted_under_an_ascii_locale
+    with_default_external(Encoding::US_ASCII) do
+      with_proc_stat("2 (wörker) S 1 1 1 0 -1 0 0 0 0 0 150 100 0 0 20 0 1 0 9 0 0\n") do
+        assert_in_delta 2.5, Usage.proc_namespace_seconds, 0.0001
+      end
+    end
+  end
+
+  def test_read_returns_the_bytes_of_a_file_that_is_not_valid_text
+    Tempfile.create("usage") do |file|
+      file.binmode
+      file.write(" 4\xFF2\xE8\n")
+      file.flush
+
+      assert_equal " 4\xFF2\xE8\n".b.strip, Usage.read(file.path)
+    end
   end
 
   def test_clock_ticks_reads_sysconf

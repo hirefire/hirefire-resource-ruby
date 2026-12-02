@@ -125,7 +125,7 @@ module HireFire
         end
 
         def read(path)
-          File.read(path).strip
+          File.binread(path).strip
         rescue SystemCallError
           nil
         end

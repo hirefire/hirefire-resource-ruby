@@ -14,6 +14,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   include HireFire::Macro::Helpers::GoodJob
 
   LATENCY_DELTA = 2
+  PAUSE_READ = /\ASELECT "good_job_settings"\./
 
   def retried_enum
     3
@@ -521,7 +522,205 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     assert_equal HireFire::Macro::GoodJob.job_queue_working, flushed.dig("worker", "wrk")&.values&.last
   end
 
+  def test_pauses_are_never_read_while_they_cannot_apply
+    BasicJob.perform_later
+    insert_pauses("queues" => ["default"])
+
+    reads = settings_reads do
+      assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
+    end
+    assert_equal 0, reads
+  end
+
+  if Gem::Version.new(::GoodJob::VERSION) >= Gem::Version.new("4.8.0")
+    def test_a_paused_queue_leaves_its_waiting_jobs_out
+      with_pauses do
+        Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
+        BasicJob.set(wait_until: 1.minute.ago).perform_later
+        BasicJob.set(queue: :mailer).perform_later
+        ::GoodJob::Setting.pause(queue: "default")
+
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:default)
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:default, skip_working: true)
+        assert_equal 0.0, HireFire::Macro::GoodJob.job_queue_latency(:default)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:mailer)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default, :mailer)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      end
+    end
+
+    def test_a_paused_queue_still_counts_its_running_jobs
+      with_pauses do
+        mark_running(BasicJob.perform_later.job_id, at: 1.minute.ago)
+        BasicJob.perform_later
+        ::GoodJob::Setting.pause(queue: "default")
+
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_working(:default)
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:default, skip_working: true)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      end
+    end
+
+    def test_a_job_whose_worker_died_leaves_with_the_pause
+      with_pauses do
+        job_id = Timecop.freeze(5.minutes.ago) { BasicJob.perform_later.job_id }
+        mark_started(job_id, at: 4.minutes.ago)
+        ::GoodJob::Setting.pause(queue: "default")
+
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_working
+        assert_equal 0.0, HireFire::Macro::GoodJob.job_queue_latency
+      end
+    end
+
+    def test_a_paused_job_class_or_label_leaves_its_waiting_jobs_out
+      with_pauses do
+        Timecop.freeze(3.minutes.ago) { BasicJob.perform_later }
+        other_id = Timecop.freeze(1.minute.ago) { BasicJob.perform_later.job_id }
+        labeled_id = Timecop.freeze(2.minutes.ago) { BasicJob.perform_later.job_id }
+        running_id = BasicJob.perform_later.job_id
+        good_job_class.where(active_job_id: other_id).update_all(job_class: "OtherJob")
+        good_job_class.where(active_job_id: labeled_id).update_all(labels: ["reports"])
+        mark_running(running_id, at: 1.minute.ago)
+
+        ::GoodJob::Setting.pause(job_class: "BasicJob")
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_working
+        assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
+
+        ::GoodJob::Setting.unpause(job_class: "BasicJob")
+        ::GoodJob::Setting.pause(label: "reports")
+        assert_equal 3, HireFire::Macro::GoodJob.job_queue_size
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
+        assert_in_delta 180, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
+      end
+    end
+
+    def test_a_job_whose_worker_died_counts_in_a_queue_next_to_a_paused_one
+      with_pauses do
+        mark_started(BasicJob.perform_later.job_id, at: 1.minute.ago)
+        BasicJob.set(queue: :mailer).perform_later
+        ::GoodJob::Setting.pause(queue: "mailer")
+
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default)
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_working
+      end
+    end
+
+    def test_a_new_round_reads_the_pauses_again
+      with_pauses do
+        BasicJob.perform_later
+        BasicJob.set(queue: :mailer).perform_later
+
+        HireFire::Macro::GoodJob.before_sample_job_queues
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+        ::GoodJob::Setting.pause(queue: "mailer")
+        HireFire::Macro::GoodJob.after_sample_job_queues
+
+        HireFire::Macro::GoodJob.before_sample_job_queues
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+        ::GoodJob::Setting.unpause(queue: "mailer")
+        HireFire::Macro::GoodJob.after_sample_job_queues
+
+        HireFire::Macro::GoodJob.before_sample_job_queues
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+        HireFire::Macro::GoodJob.after_sample_job_queues
+      end
+    end
+
+    def test_an_unpaused_queue_counts_its_waiting_jobs_again
+      with_pauses do
+        Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
+        ::GoodJob::Setting.pause(queue: "default")
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size
+
+        ::GoodJob::Setting.unpause(queue: "default")
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+        assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
+      end
+    end
+
+    def test_pauses_are_left_alone_without_enable_pauses
+      BasicJob.perform_later
+      ::GoodJob::Setting.pause(queue: "default")
+
+      reads = settings_reads { assert_equal 1, HireFire::Macro::GoodJob.job_queue_size }
+      assert_equal 0, reads
+    end
+
+    def test_the_pauses_are_read_once_in_a_round_and_on_every_call_outside_one
+      with_pauses do
+        BasicJob.perform_later
+        BasicJob.set(queue: :mailer).perform_later
+        ::GoodJob::Setting.pause(queue: "mailer")
+
+        reads = settings_reads(PAUSE_READ) do
+          HireFire::Macro::GoodJob.before_sample_job_queues
+          assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+          assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:mailer)
+          assert_equal 0.0, HireFire::Macro::GoodJob.job_queue_latency(:mailer)
+          HireFire::Macro::GoodJob.after_sample_job_queues
+        end
+        assert_equal 1, reads
+
+        assert_equal 2, settings_reads(PAUSE_READ) {
+          HireFire::Macro::GoodJob.job_queue_size
+          HireFire::Macro::GoodJob.job_queue_latency
+        }
+      end
+    end
+
+    def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
+      with_pauses do
+        HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
+        buffer = HireFire.configuration.buffer
+        buffer.flush
+        mark_running(BasicJob.perform_later.job_id, at: 1.minute.ago)
+        BasicJob.perform_later
+        ::GoodJob::Setting.pause(queue: "default")
+
+        sample_plan("name" => "worker", "adapter" => "good_job", "strategy" => "jqs", "queues" => ["default"], "options" => {})
+        flushed = buffer.flush
+        assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
+        assert_nil flushed.dig("worker", "wrk")
+
+        sample_plan("name" => "worker", "adapter" => "good_job", "strategy" => "jqs", "queues" => ["default"], "options" => {"skip_working" => true})
+        flushed = buffer.flush
+        assert_equal 0, flushed.dig("worker", "jqs")&.values&.last
+        assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
+      end
+    end
+  end
+
   private
+
+  def with_pauses
+    Rails.application.config.good_job.enable_pauses = true
+    yield
+  ensure
+    Rails.application.config.good_job.delete(:enable_pauses)
+    HireFire::Macro::GoodJob.reinit_after_fork
+  end
+
+  def insert_pauses(pauses)
+    ::GoodJob::Setting.create!(key: "pauses", value: {"queues" => [], "job_classes" => [], "labels" => []}.merge(pauses))
+  end
+
+  def settings_reads(sql = /good_job_settings/)
+    reads = 0
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      reads += 1 if payload[:sql].match?(sql)
+    end
+    yield
+    reads
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber)
+  end
 
   def mark_started(job_id, at:)
     good_job_class.where(active_job_id: job_id).update_all(
@@ -568,5 +767,6 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     end
 
     good_job_class.delete_all
+    ::GoodJob::Setting.delete_all
   end
 end

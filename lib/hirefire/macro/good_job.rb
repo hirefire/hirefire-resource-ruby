@@ -35,16 +35,24 @@ module HireFire
 
       def job_queue_latency(*queues)
         with_connection(good_job_class) do
-          due_at = Arel.sql("COALESCE(scheduled_at, created_at)")
-          oldest = [ready_jobs(queues), interrupted_jobs(queues)].filter_map { |jobs| jobs.minimum(due_at) }.min
+          due_at, paused = Arel.sql("COALESCE(scheduled_at, created_at)"), paused?
+          oldest = [ready_jobs(queues, paused:), interrupted_jobs(queues, paused:)].filter_map { |jobs| jobs.minimum(due_at) }.min
           oldest ? [Time.now - oldest, 0.0].max : 0.0
         end
       end
 
       def job_queue_size(*queues, skip_working: false)
         with_connection(good_job_class) do
-          started = skip_working ? interrupted_jobs(queues) : started_jobs(queues)
-          ready_jobs(queues).count + started.count
+          paused = paused?
+          waiting = ready_jobs(queues, paused:).count
+
+          if skip_working
+            waiting + interrupted_jobs(queues, paused:).count
+          elsif paused
+            waiting + interrupted_jobs(queues, paused:).count + working_jobs(queues).count
+          else
+            waiting + started_jobs(queues).count
+          end
         end
       end
 
@@ -52,6 +60,19 @@ module HireFire
         with_connection(good_job_class) do
           working_jobs(queues).count
         end
+      end
+
+      def before_sample_job_queues
+        @round = true
+        @round_paused = nil
+      end
+
+      def after_sample_job_queues(_token = nil)
+        @round = false
+      end
+
+      def reinit_after_fork
+        after_sample_job_queues
       end
 
       private
@@ -62,8 +83,27 @@ module HireFire
         queues.any? ? query.where(queue_name: queues) : query
       end
 
-      def ready_jobs(queues)
-        query = unfinished_jobs(queues).where(performed_at: nil)
+      def waiting_jobs(queues, paused:)
+        paused ? unfinished_jobs(queues).exclude_paused : unfinished_jobs(queues)
+      end
+
+      def paused?
+        return false unless pauses_supported? && ::GoodJob.configuration.enable_pauses
+        return any_paused? unless @round
+
+        @round_paused.nil? ? (@round_paused = any_paused?) : @round_paused
+      end
+
+      def pauses_supported?
+        ::GoodJob.configuration.respond_to?(:enable_pauses) && good_job_class.respond_to?(:exclude_paused)
+      end
+
+      def any_paused?
+        ::GoodJob::Setting.paused.values.any?(&:present?)
+      end
+
+      def ready_jobs(queues, paused:)
+        query = waiting_jobs(queues, paused:).where(performed_at: nil)
         query = query.where.not(error_event: discarded_enum).or(query.where(error_event: nil)) if error_event_supported?
         query.where("scheduled_at <= ?", Time.now).or(query.where(scheduled_at: nil))
       end
@@ -79,8 +119,8 @@ module HireFire
         started.advisory_locked.or(started.advisory_unlocked.where(SKIP_LOCKED_CLAIM))
       end
 
-      def interrupted_jobs(queues)
-        unlocked = started_jobs(queues).advisory_unlocked
+      def interrupted_jobs(queues, paused:)
+        unlocked = waiting_jobs(queues, paused:).where.not(performed_at: nil).advisory_unlocked
         lock_type_supported? ? unlocked.where(NO_SKIP_LOCKED_CLAIM) : unlocked
       end
     end

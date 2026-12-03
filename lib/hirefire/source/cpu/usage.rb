@@ -108,15 +108,15 @@ module HireFire
         end
 
         def heroku_entitlement
-          return unless ENV["DYNO"]
+          return unless Env["DYNO"]
 
           CEDAR_SHARED_ENTITLEMENTS[read(CEDAR_MEMORY_LIMIT).to_i]
         end
 
         def render_entitlement
-          return unless ENV["RENDER"]
+          return unless Env["RENDER"]
 
-          count = number(ENV["RENDER_CPU_COUNT"])
+          count = number(Env["RENDER_CPU_COUNT"])
           count if count&.positive?
         end
 

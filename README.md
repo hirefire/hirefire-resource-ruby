@@ -51,7 +51,7 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Po
 - Run `bin/services up` / `bin/services down` to start / stop PostgreSQL, MongoDB, Redis, and RabbitMQ.
 - See `rake -T` for common tasks (`rake check`, `rake format`, `rake test`).
 - Run `rake coverage` to run every appraisal with line and branch coverage. It prints the merged totals and fails below the floor in the `Rakefile`.
-- See [`tools/README.md`](tools/README.md) for the checks beyond the test suite: mutation testing, the fault runs, the soak, and the golden copies of the public API and the wire requests.
+- See [`tools/README.md`](https://github.com/hirefire/hirefire-resource-ruby/blob/master/tools/README.md) for the checks beyond the test suite: mutation testing, the fault runs, the soak, and the golden copies of the public API and the wire requests.
 
 ## Release
 

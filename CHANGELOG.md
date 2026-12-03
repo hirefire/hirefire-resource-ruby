@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `config.dyno` without a sampler raises `HireFire::Errors::MissingSamplerError` except when the name is `web` (1.x raised `HireFire::Worker::MissingDynoBlockError`). A `web` that has a block is sampled like any other name, where 1.x ignored the block.
 - Breaking: A second `config.dyno` block for the same name raises `HireFire::Errors::DuplicateDynoError`, and names are compared without case. 1.x kept both. A `HireFire.configure` block that runs twice in a process declares its names twice.
 - Requests to HireFire carry `User-Agent: hirefire-resource-ruby/<version>`. 1.x sent `Ruby`, the default of Net::HTTP.
+- Requests to HireFire carry the token in `Authorization: Bearer <token>`. 1.x sent it in `HireFire-Token`.
 
 ### Deprecated
 

@@ -23,8 +23,8 @@
           "application/json"
         ],
         [
-          "Hirefire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ],
         [
           "Host",

@@ -98,7 +98,7 @@ class FakeServer
     first = true
     loop do
       request = read_request(client) or break
-      break ignore(client, request) unless request.header("HireFire-Token")
+      break ignore(client, request) unless request.header("Authorization")&.start_with?("Bearer ")
 
       handler = @mutex.synchronize do
         @accepted += 1 if first

@@ -19,8 +19,8 @@
           "hirefire-resource-ruby/2.0.0"
         ],
         [
-          "Hirefire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ],
         [
           "Hirefire-Process-Id",
@@ -59,8 +59,8 @@
           "application/json"
         ],
         [
-          "Hirefire-Token",
-          "golden-token"
+          "Authorization",
+          "Bearer golden-token"
         ],
         [
           "Host",

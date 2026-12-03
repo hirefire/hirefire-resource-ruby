@@ -93,6 +93,20 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 60.0, HireFire::Macro::SolidQueue::REGISTERED_QUEUE_TTL
   end
 
+  def test_a_read_of_the_queue_names_that_fails_is_not_remembered
+    BasicJob.perform_later
+    HireFire::Clock.stubs(:monotonic).returns(1_000.0)
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
+    BasicJob.set(queue: :mailer).perform_later
+
+    HireFire::Clock.stubs(:monotonic).returns(1_060.0)
+    ::SolidQueue::Queue.stubs(:all).raises(ActiveRecord::StatementInvalid, "statement timeout")
+    assert_raises(ActiveRecord::StatementInvalid) { HireFire::Macro::SolidQueue.job_queue_size }
+
+    ::SolidQueue::Queue.unstub(:all)
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+  end
+
   def test_a_fork_reset_reads_the_queue_names_again
     BasicJob.perform_later
     HireFire::Clock.stubs(:monotonic).returns(1_000.0)

@@ -88,8 +88,9 @@ module HireFire
         now = Clock.monotonic
         return @registered_queues if @registered_queues_at && (now - @registered_queues_at) < REGISTERED_QUEUE_TTL
 
-        @registered_queues_at = now
         @registered_queues = ::SolidQueue::Queue.all.map(&:name)
+        @registered_queues_at = now
+        @registered_queues
       end
 
       def expand_wildcards(queues)

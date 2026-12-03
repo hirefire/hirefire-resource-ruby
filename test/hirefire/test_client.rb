@@ -264,6 +264,18 @@ class HireFire::ClientTest < Minitest::Test
     assert_nil client.instance_variable_get(:@http)
   end
 
+  def test_close_swallows_a_tls_error_of_the_connection_shutdown
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    client.submit_samples("[]")
+    established = client.instance_variable_get(:@http)
+
+    established.stubs(:finish).raises(OpenSSL::SSL::SSLError.new("shutdown while in init"))
+
+    client.close
+
+    assert_nil client.instance_variable_get(:@http)
+  end
+
   def test_close_is_safe_without_a_connection
     client.close
 

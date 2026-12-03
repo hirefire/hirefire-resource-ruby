@@ -138,7 +138,7 @@ module HireFire
 
     def reset_connection
       @http&.finish if @owner_pid == Process.pid
-    rescue IOError, SystemCallError
+    rescue IOError, SystemCallError, OpenSSL::SSL::SSLError
       nil
     ensure
       @http = nil

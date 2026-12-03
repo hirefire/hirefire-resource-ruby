@@ -147,7 +147,9 @@ module HireFire
     private
 
     def coerce_name!(given)
-      name = given.to_s.strip
+      name = given.to_s
+      name = name.dup.force_encoding(Encoding::UTF_8) if name.encoding == Encoding::BINARY
+      name = name.valid_encoding? ? name.strip : ""
 
       if name.empty?
         raise ArgumentError,

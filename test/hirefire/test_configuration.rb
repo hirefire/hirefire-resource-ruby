@@ -89,6 +89,26 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_raises(ArgumentError) { @configuration.dyno("   ") }
   end
 
+  def test_dyno_rejects_a_name_with_an_invalid_byte_like_an_empty_name
+    error = assert_raises(ArgumentError) do
+      @configuration.dyno("worker\xFF") { 1 }
+    end
+
+    assert_equal 'config.dyno requires a dyno name as its first argument (got "worker\xFF").', error.message
+  end
+
+  def test_dyno_reads_a_name_in_a_binary_string_as_utf8
+    @configuration.dyno("caf\xC3\xA9".b) { 1 }
+    error = assert_raises(ArgumentError) do
+      @configuration.dyno("worker\xFF".b) { 1 }
+    end
+
+    name = @configuration.job_queues.map(&:name).first
+    assert_equal "caf\u{E9}", name
+    assert_equal Encoding::UTF_8, name.encoding
+    assert_equal 'config.dyno requires a dyno name as its first argument (got "worker\xFF").', error.message
+  end
+
   def test_dyno_strips_name_whitespace
     @configuration.dyno("  worker  ") { 1 }
     assert_equal "worker", @configuration.job_queues.find_by_name("worker").name

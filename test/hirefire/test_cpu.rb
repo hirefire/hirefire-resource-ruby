@@ -451,16 +451,18 @@ class HireFire::Source::CPU::UsageTest < Minitest::Test
     ENV["DYNO"] = " "
     Usage.stubs(:read).returns(nil)
     Usage.stubs(:read).with(Usage::CEDAR_MEMORY_LIMIT).returns("536870912")
+    Etc.stubs(:nprocessors).returns(3)
 
-    assert_equal Etc.nprocessors, Usage.available_cpus
+    assert_equal 3, Usage.available_cpus
   end
 
   def test_an_empty_render_variable_does_not_count_as_render
     ENV["RENDER"] = ""
     ENV["RENDER_CPU_COUNT"] = "8"
     Usage.stubs(:read).returns(nil)
+    Etc.stubs(:nprocessors).returns(3)
 
-    assert_equal Etc.nprocessors, Usage.available_cpus
+    assert_equal 3, Usage.available_cpus
   end
 
   def test_render_entitlement_from_render_cpu_count

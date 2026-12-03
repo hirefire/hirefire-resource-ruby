@@ -105,7 +105,7 @@ module HireFire
       Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, Net::ProtocolError => e
       reset_connection
       retry if reused && stale_connection?(e)
-      raise Errors::RequestError, "Network error (#{e.class}: #{e.message})."
+      raise Errors::RequestError, "Network error (#{Log.format_error(e)})."
     end
 
     def read_body(response)

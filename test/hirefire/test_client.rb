@@ -618,6 +618,24 @@ class HireFire::ClientTest < Minitest::Test
     assert_requested request, times: 1
   end
 
+  def test_a_network_error_whose_message_cannot_join_the_text_is_a_request_error
+    wide = Class.new(SocketError) { def self.to_s = "Caf\u{E9}Error" }
+    errors = {
+      SocketError.new("getaddrinfo".encode(Encoding::UTF_16LE)) => "Network error (SocketError: getaddrinfo).",
+      wide.new("\xE9chec".b) => "Network error (Caf\u{E9}Error: \u{FFFD}chec).",
+      SocketError.new("getaddrinfo: \xE9chec".b) => "Network error (SocketError: getaddrinfo: \u{FFFD}chec)."
+    }
+
+    errors.each do |raised, message|
+      stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_raise(raised)
+
+      error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+
+      assert_equal message, error.message
+      assert_predicate error.message, :valid_encoding?
+    end
+  end
+
   def test_a_response_whose_declared_length_is_exactly_the_limit_is_read
     limit = HireFire::Client::MAX_BODY_BYTES
     stub_request(:post, "https://data.hirefire.io/metrics/lease")

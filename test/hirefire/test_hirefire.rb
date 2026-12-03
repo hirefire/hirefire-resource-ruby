@@ -153,6 +153,15 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_configure_returns_for_a_token_set_in_code_that_is_not_valid_utf8
+    ENV["DYNO"] = "web.1"
+    HireFire::Dispatcher.any_instance.stubs(:start)
+
+    HireFire.configure { |config| config.token = "tok\xFF" }
+
+    assert_equal "tok\u{FFFD}", HireFire.configuration.token
+  end
+
   def test_boot_returns_for_a_token_variable_that_is_not_valid_utf8
     ENV["HIREFIRE_TOKEN"] = "token\xFF"
     ENV["DYNO"] = "web.1"

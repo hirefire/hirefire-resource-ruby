@@ -1,4 +1,4 @@
-commit 439e76bf82b88f5be3ee6b79ccd09a84758972c2
+commit 5f82e32889897c24268f6fa2b93222166141df9b
 gemfile rails_8.gemfile
 
 module HireFire
@@ -120,6 +120,7 @@ class HireFire::Dispatcher::Session
   TICK = 1
 module HireFire::Env
   .[](name) [HireFire::Env]
+  .clean(value) [HireFire::Env]
 module HireFire::Errors
 class HireFire::Errors::DuplicateDynoError < StandardError
 module HireFire::Errors::JobQueueLatencyUnsupported

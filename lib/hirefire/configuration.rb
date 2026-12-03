@@ -42,10 +42,7 @@ module HireFire
     end
 
     def token
-      return Env["HIREFIRE_TOKEN"] if @token.nil?
-
-      value = @token.to_s.strip
-      value unless value.empty?
+      @token.nil? ? Env["HIREFIRE_TOKEN"] : Env.clean(@token)
     end
 
     def dyno(name, &sampler)

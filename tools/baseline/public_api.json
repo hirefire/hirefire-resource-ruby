@@ -129,7 +129,8 @@
     "#start()"
   ],
   "HireFire::Env": [
-    ".[](name) [HireFire::Env]"
+    ".[](name) [HireFire::Env]",
+    ".clean(value) [HireFire::Env]"
   ],
   "HireFire::Errors": [],
   "HireFire::Errors::DuplicateDynoError": [],

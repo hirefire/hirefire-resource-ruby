@@ -435,6 +435,15 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_equal 1, log.string.scan("app-wide").size
   end
 
+  def test_token_set_in_code_is_read_as_valid_utf8
+    ["tok\xFF", " tok\xFF\n".b, (+"tok\xFF").force_encoding(Encoding::US_ASCII)].each do |value|
+      @configuration.token = value
+
+      assert_equal "tok\u{FFFD}", @configuration.token
+      assert_predicate @configuration.token, :valid_encoding?
+    end
+  end
+
   def test_token_strips_surrounding_whitespace
     ENV["HIREFIRE_TOKEN"] = "  abc  "
     assert_equal "abc", @configuration.token

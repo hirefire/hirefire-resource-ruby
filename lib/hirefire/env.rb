@@ -3,8 +3,12 @@
 module HireFire
   module Env
     def self.[](name)
-      value = ENV[name].to_s.b.force_encoding(Encoding::UTF_8).scrub.strip
-      value unless value.empty?
+      clean(ENV[name])
+    end
+
+    def self.clean(value)
+      text = value.to_s.b.force_encoding(Encoding::UTF_8).scrub.strip
+      text unless text.empty?
     end
   end
 end

@@ -3,6 +3,7 @@
 require "net/http"
 require "openssl"
 require "timeout"
+require "zlib"
 
 module HireFire
   class Client
@@ -100,7 +101,8 @@ module HireFire
     def perform(uri, request)
       reused = reusable?
       connection(uri).request(request) { |response| read_body(response) }
-    rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse, Net::ProtocolError => e
+    rescue SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError, Zlib::Error,
+      Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, Net::ProtocolError => e
       reset_connection
       retry if reused && stale_connection?(e)
       raise Errors::RequestError, "Network error (#{e.class}: #{e.message})."

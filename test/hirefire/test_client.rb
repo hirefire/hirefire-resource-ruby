@@ -276,6 +276,25 @@ class HireFire::ClientTest < Minitest::Test
     assert_nil client.instance_variable_get(:@http)
   end
 
+  def test_a_response_that_cannot_be_inflated_fails_the_request_and_drops_the_connection
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_raise(Zlib::DataError.new("incorrect header check"))
+
+    error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+
+    assert_equal "Network error (Zlib::DataError: incorrect header check).", error.message
+    assert_nil client.instance_variable_get(:@http)
+  end
+
+  def test_a_response_with_a_malformed_content_length_fails_the_request_and_drops_the_connection
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest")
+      .to_return(status: 200, headers: {"Content-Length" => "many"}, body: "{}")
+
+    error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+
+    assert_equal "Network error (Net::HTTPHeaderSyntaxError: wrong Content-Length format).", error.message
+    assert_nil client.instance_variable_get(:@http)
+  end
+
   def test_close_is_safe_without_a_connection
     client.close
 

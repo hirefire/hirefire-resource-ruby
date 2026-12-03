@@ -23,7 +23,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     `git ls-files -z`.split("\x0").select do |f|
-      f.start_with?(*%w[lib/ README.md LICENSE CHANGELOG.md hirefire-resource.gemspec])
+      f.start_with?(*%w[lib/ README.md LICENSE CHANGELOG.md])
     end
   end
   spec.required_ruby_version = ">= 3.1.0"

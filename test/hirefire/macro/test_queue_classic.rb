@@ -76,10 +76,88 @@ class HireFire::Macro::QCTest < Minitest::Test
     assert_equal 0, macro.job_queue_working
     assert_in_delta 120, macro.job_queue_latency, LATENCY_DELTA
   ensure
+    HireFire::Macro::QC.release
     ENV["QC_RAILS_DATABASE"] = nil
     ENV["QC_DATABASE_URL"] = nil
-    ::QC.default_conn_adapter.disconnect unless ::QC.default_conn_adapter.equal?(shared)
     ::QC.default_conn_adapter = shared
+  end
+
+  def test_release_closes_the_connection_that_the_macro_opened_in_a_thread_without_an_adapter
+    with_a_database_of_its_own do
+      before = own_connections
+      during = slot = nil
+      Thread.new do
+        HireFire::Macro::QC.job_queue_size
+        during = own_connections
+        slot = Thread.current[:qc_conn_adapter]
+        HireFire::Macro::QC.release
+      end.join
+
+      assert_equal before + 1, during
+      assert_equal before, settled_own_connections(before)
+      assert_nil slot
+    end
+  end
+
+  def test_a_sample_that_cannot_connect_keeps_no_adapter_for_release_to_close
+    with_a_database_of_its_own do
+      attempts = 0
+      kept = :unread
+      PG.stubs(:connect).with { attempts += 1 }.raises(PG::ConnectionBad, "connection refused")
+      Thread.new do
+        assert_raises(PG::ConnectionBad) { HireFire::Macro::QC.job_queue_size }
+        kept = Thread.current[:hirefire_queue_classic_adapter]
+        HireFire::Macro::QC.release
+      end.join
+
+      assert_nil kept
+      assert_equal 1, attempts
+    end
+  end
+
+  def test_release_leaves_the_adapter_that_a_thread_had_before_the_macro
+    with_a_database_of_its_own do
+      before = own_connections
+      during = after = answer = nil
+      Thread.new do
+        own = ::QC.default_conn_adapter
+        own.execute("SELECT 1")
+        HireFire::Macro::QC.job_queue_size
+        during = own_connections
+        HireFire::Macro::QC.release
+        answer = ::QC.default_conn_adapter.equal?(own) && own.execute("SELECT 7 AS answer")["answer"].to_i
+        after = own_connections
+      ensure
+        own&.disconnect
+      end.join
+
+      assert_equal before + 1, during
+      assert_equal 7, answer
+      assert_equal before + 1, after
+      assert_equal before, settled_own_connections(before)
+    end
+  end
+
+  def test_the_macro_closes_its_own_connection_once_the_thread_has_an_adapter
+    with_a_database_of_its_own do
+      before = own_connections
+      both = one = size = nil
+      Thread.new do
+        HireFire::Macro::QC.job_queue_size
+        own = ::QC.default_conn_adapter
+        own.execute("SELECT 1")
+        both = own_connections
+        size = HireFire::Macro::QC.job_queue_size
+        one = settled_own_connections(before + 1)
+      ensure
+        own&.disconnect
+      end.join
+
+      assert_equal before + 2, both
+      assert_equal 0, size
+      assert_equal before + 1, one
+      assert_equal before, settled_own_connections(before)
+    end
   end
 
   def test_job_queue_latency_with_scheduled_job
@@ -400,6 +478,32 @@ class HireFire::Macro::QCTest < Minitest::Test
   end
 
   private
+
+  def with_a_database_of_its_own
+    ENV["QC_RAILS_DATABASE"] = "false"
+    ENV["QC_DATABASE_URL"] = database_url
+    yield
+  ensure
+    ENV["QC_RAILS_DATABASE"] = nil
+    ENV["QC_DATABASE_URL"] = nil
+  end
+
+  def own_connections
+    ActiveRecord::Base.connection_pool.with_connection do |connection|
+      connection.select_value(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = #{connection.quote(::QC.app_name)}"
+      ).to_i
+    end
+  end
+
+  def settled_own_connections(expected)
+    200.times do
+      break if own_connections == expected
+
+      sleep(0.01)
+    end
+    own_connections
+  end
 
   def database_url
     database = Rails.configuration.database_configuration[Rails.env]

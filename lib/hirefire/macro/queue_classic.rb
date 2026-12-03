@@ -22,6 +22,8 @@ module HireFire
 
       LOCKED = "locked_at IS NOT NULL AND locked_by IN (SELECT pid FROM pg_stat_activity)"
       UNLOCKED = "(locked_at IS NULL OR locked_by IS NULL OR locked_by NOT IN (SELECT pid FROM pg_stat_activity))"
+      ADAPTER = :hirefire_queue_classic_adapter
+      private_constant :ADAPTER
 
       def library_loaded?
         !!defined?(::QC)
@@ -29,6 +31,14 @@ module HireFire
 
       def plan_options(strategy, options)
         extract_plan_options(strategy, options, PLAN_OPTION_SCHEMA)
+      end
+
+      def release
+        adapter = Thread.current[ADAPTER]
+        return unless adapter
+
+        Thread.current[ADAPTER] = nil
+        adapter.disconnect
       end
 
       def job_queue_latency(*queues)
@@ -93,7 +103,22 @@ module HireFire
           sql = binds.any? ? ActiveRecord::Base.sanitize_sql_array([query, *binds]) : query
           connection.select_one(sql)
         else
-          ::QC.default_conn_adapter.execute(query, *binds)
+          adapter.execute(query, *binds)
+        end
+      end
+
+      def adapter
+        shared = Thread.current[:qc_conn_adapter]
+        return Thread.current[ADAPTER] ||= own_adapter unless shared
+
+        release
+        shared
+      end
+
+      def own_adapter
+        ::QC.default_conn_adapter.tap do |made|
+          ::QC.default_conn_adapter = nil
+          made.connection
         end
       end
     end

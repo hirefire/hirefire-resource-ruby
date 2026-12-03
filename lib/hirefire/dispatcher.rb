@@ -43,7 +43,7 @@ module HireFire
 
       true
     rescue => e
-      Log.safe(logger, :error, "[HireFire] Could not start dispatcher: #{e.message}")
+      Log.safe(logger, :error, "[HireFire] Could not start dispatcher: #{Log.format_error(e)}")
       false
     end
 
@@ -91,7 +91,7 @@ module HireFire
       end
       reset_after_fork
     rescue => e
-      Log.safe(logger, :error, "[HireFire] Could not abandon inherited dispatcher state: #{e.message}")
+      Log.safe(logger, :error, "[HireFire] Could not abandon inherited dispatcher state: #{Log.format_error(e)}")
     end
 
     private

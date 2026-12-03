@@ -38,7 +38,7 @@ module HireFire
       configuration.dispatcher.abandon_inherited_state!
     end
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-fork restart failed: #{e.message}")
+    Log.safe(configuration.logger, :error, "[HireFire] After-fork restart failed: #{Log.format_error(e)}")
   end
 
   def after_fork_in_parent(child)
@@ -50,14 +50,14 @@ module HireFire
       @handoff_watch ||= watch_handoffs
     end
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-fork parent stop failed: #{e.message}")
+    Log.safe(configuration.logger, :error, "[HireFire] After-fork parent stop failed: #{Log.format_error(e)}")
   end
 
   def after_daemon(restart)
     @handoffs = @handoff_watch = nil
     configuration.dispatcher.start if restart
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-daemon restart failed: #{e.message}")
+    Log.safe(configuration.logger, :error, "[HireFire] After-daemon restart failed: #{Log.format_error(e)}")
   end
 
   module ForkHook
@@ -91,7 +91,7 @@ module HireFire
       sleep(Dispatcher::TICK) until handoffs_settled?
     rescue => e
       HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
-      Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{e.message}")
+      Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{Log.format_error(e)}")
     end
     thread.name = "hirefire-handoff"
     thread.thread_variable_set(:fork_safe, true)

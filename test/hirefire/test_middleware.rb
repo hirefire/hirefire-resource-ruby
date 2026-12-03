@@ -618,6 +618,24 @@ class HireFire::MiddlewareTest < Minitest::Test
     assert_includes log.string, "Middleware error"
   end
 
+  def test_an_internal_failure_whose_message_cannot_be_read_does_not_break_the_request
+    ENV["DYNO"] = "web.1"
+    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+    HireFire.configuration.logger = Logger.new(log)
+    HireFire.configuration.dispatcher.stubs(:start)
+    unreadable = Class.new(StandardError) do
+      def message = raise("no message")
+    end
+    HireFire::Source::HTTP.any_instance.stubs(:sample).raises(unreadable)
+
+    Timecop.freeze Time.at(1_700_000_001) do
+      status, = @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
+
+      assert_equal 200, status
+    end
+    assert_includes log.string, "[HireFire] Middleware error: an error that cannot be shown ("
+  end
+
   def test_a_repeating_internal_failure_is_logged_once_per_error_class_and_names_the_class
     ENV["DYNO"] = "web.1"
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"

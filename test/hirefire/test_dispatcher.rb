@@ -118,7 +118,7 @@ class HireFire::DispatcherTest < Minitest::Test
     Thread.stubs(:new).raises(ThreadError.new("cannot create thread"))
     refute dispatcher.start
     refute dispatcher.running?
-    assert_includes log.string, "[HireFire] Could not start dispatcher: cannot create thread"
+    assert_includes log.string, "[HireFire] Could not start dispatcher: ThreadError: cannot create thread"
 
     Thread.unstub(:new)
     assert dispatcher.start
@@ -1352,11 +1352,12 @@ class HireFire::DispatcherTest < Minitest::Test
 
   def test_a_failure_while_abandoning_inherited_state_is_logged_and_does_not_raise
     dispatcher = configure_web_only
-    HireFire.configuration.buffer.stubs(:reinit_after_fork).raises(RuntimeError, "reinit boom")
+    HireFire.configuration.buffer.stubs(:reinit_after_fork).raises(RuntimeError, "reinit boom redis://user:secret@host")
 
     dispatcher.abandon_inherited_state!
 
-    assert_includes log.string, "[HireFire] Could not abandon inherited dispatcher state: reinit boom"
+    assert_includes log.string, "[HireFire] Could not abandon inherited dispatcher state: RuntimeError: reinit boom redis://***@host"
+    refute_includes log.string, "secret"
   end
 
   def test_stop_after_abandon_does_not_post_buffered_samples

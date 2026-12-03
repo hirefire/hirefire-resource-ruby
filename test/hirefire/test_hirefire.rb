@@ -249,7 +249,7 @@ class HireFireTest < Minitest::Test
 
     HireFire.after_fork_in_child
 
-    assert_includes log.string, "After-fork restart failed"
+    assert_includes log.string, "[HireFire] After-fork restart failed: RuntimeError: spawn failed"
     assert_includes log.string, "spawn failed"
   end
 
@@ -267,7 +267,7 @@ class HireFireTest < Minitest::Test
 
     HireFire.after_daemon(true)
 
-    assert_includes log.string, "[HireFire] After-daemon restart failed: spawn failed"
+    assert_includes log.string, "[HireFire] After-daemon restart failed: RuntimeError: spawn failed"
   end
 
   def test_a_failure_while_a_parent_waits_for_its_children_is_logged_and_a_later_fork_is_watched_again
@@ -279,7 +279,7 @@ class HireFireTest < Minitest::Test
 
     with_tick(0.01) do
       HireFire.after_fork_in_parent(4_000_000)
-      wait_until { log.string.include?("[HireFire] After-fork resume failed: kill boom") }
+      wait_until { log.string.include?("[HireFire] After-fork resume failed: RuntimeError: kill boom") }
       wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
 
       Process.stubs(:kill).raises(Errno::ESRCH)
@@ -482,7 +482,7 @@ class HireFireTest < Minitest::Test
 
     HireFire.after_fork_in_parent(Process.pid)
 
-    assert_includes log.string, "[HireFire] After-fork parent stop failed: kaboom"
+    assert_includes log.string, "[HireFire] After-fork parent stop failed: RuntimeError: kaboom"
   ensure
     HireFire.instance_variable_set(:@configuration, nil)
   end

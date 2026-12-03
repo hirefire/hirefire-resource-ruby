@@ -790,6 +790,20 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(server: true, **options)
   end
 
+  def test_a_due_member_that_is_json_but_no_job_is_skipped_for_named_queues_by_client_and_server
+    %w[schedule retry].each do |set|
+      plant_sorted_set_job(set, score: Time.now.to_i - 100, enqueued_at: Time.now.to_f)
+      Sidekiq.redis do |connection|
+        ["5", "true", "null", "\"text\"", "[1]"].each_with_index do |member, index|
+          connection.call("zadd", set, Time.now.to_i - 90 + index, member)
+        end
+      end
+    end
+
+    assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(:default, skip_working: true)
+    assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, skip_working: true)
+  end
+
   def test_a_server_that_keeps_reporting_a_missing_script_is_asked_twice_and_no_more
     noscript = ::RedisClient::CommandError.new("NOSCRIPT No matching script. Please use EVAL.")
     connection = mock("connection")

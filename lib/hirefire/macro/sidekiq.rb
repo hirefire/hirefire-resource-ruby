@@ -218,7 +218,7 @@ module HireFire
 
                    local ok, job = pcall(cjson_decode, jobs[i])
 
-                   if ok and job and (next(queues) == nil or queues[job.queue]) then
+                   if ok and job and (next(queues) == nil or (type(job) == "table" and queues[job.queue])) then
                       size = size + 1
                    end
                 end

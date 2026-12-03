@@ -382,8 +382,8 @@ module HireFire::Macro::Sidekiq::JobQueueLatency
 module HireFire::Macro::Sidekiq::JobQueueSize
   .call(*queues, server: ?, **options) [HireFire::Macro::Sidekiq::JobQueueSize]
   #call(*queues, server: ?, **options)
-  SERVER_SIDE_SCRIPT = String (2935 bytes, sha256 3858cef59c49)
-  SERVER_SIDE_SCRIPT_SHA = "a7ec3a11639b3b236221ee45688f59ae11b936cd"
+  SERVER_SIDE_SCRIPT = String (2964 bytes, sha256 6cb63c450180)
+  SERVER_SIDE_SCRIPT_SHA = "f35b3cee0d87e2428b446030cd0ea83a007c474b"
   SERVER_WALK_MEMBER_BUDGET = 10000
 module HireFire::Macro::Sidekiq::JobQueueWorking
   .call(*queues) [HireFire::Macro::Sidekiq::JobQueueWorking]

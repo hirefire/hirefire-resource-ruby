@@ -41,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bunny `job_queue_size` counts a queue that does not exist as 0 and logs a warning once, where it raised.
 - Sidekiq `job_queue_latency` returns a Float. 1.x truncated live-queue latency to an Integer.
 - Sidekiq `job_queue_size` without queue names ignores `max_scheduled` and counts every scheduled job that is due, unless `server: true` is set. 1.x applied the cap to that count as well.
-- A blank queue name is ignored, and a call whose names are all blank measures every queue. 1.x looked for a queue with an empty name.
+- A blank queue name is ignored, and a call whose names are all blank measures every queue. 1.x looked for a queue with an empty name. Bunny needs a queue name and raises `HireFire::Errors::MissingQueueError` for such a call.
 - Solid Queue reads its queue names at most once every 60 seconds for a sample without queue names or with a wildcard, so a queue that is new to the database counts up to 60 seconds later.
 - On Rails, HireFire uses `Rails.logger` when `config.logger` is not set.
 - Official Rails support is 7+, Sinatra support is 3+, and Hanami support is 2+. 1.x named no versions.

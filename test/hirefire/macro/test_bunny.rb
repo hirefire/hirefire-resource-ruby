@@ -25,6 +25,12 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     end
   end
 
+  def test_queue_names_that_are_all_blank_raise_like_a_call_without_names
+    assert_raises HireFire::Errors::MissingQueueError do
+      HireFire::Macro::Bunny.job_queue_size(" ", "")
+    end
+  end
+
   def test_does_not_define_job_queue_working
     refute HireFire::Macro::Bunny.respond_to?(:job_queue_working)
   end

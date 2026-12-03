@@ -249,6 +249,43 @@ class HireFire::WireTest < Minitest::Test
     assert HireFire.configuration.dispatcher.running?
   end
 
+  def test_a_server_whose_certificate_cannot_be_verified_receives_no_request
+    ENV["DYNO"] = "web.1"
+    listener = TCPServer.new("127.0.0.1", 0)
+    port = listener.addr[1]
+    tls = OpenSSL::SSL::SSLServer.new(listener, self_signed_context)
+    received = Queue.new
+    acceptor = Thread.new do
+      loop do
+        client = tls.accept
+        received << client.readpartial(4096)
+        client.close
+      rescue OpenSSL::SSL::SSLError, EOFError, Errno::ECONNRESET, Errno::EPIPE
+        next
+      rescue IOError, SystemCallError
+        break
+      end
+    end
+    ENV["HIREFIRE_DATA_URL"] = "https://127.0.0.1:#{port}"
+
+    HireFire.configure { |_| }
+    wait_for_log("Dispatch error: HireFire::Errors::RequestError: Network error (OpenSSL::SSL::SSLError")
+
+    assert_includes @log.string, "certificate verify failed"
+    assert HireFire.configuration.dispatcher.running?
+    HireFire.configuration.stop_dispatcher(flush: false)
+    unverified = OpenSSL::SSL::SSLContext.new.tap { |context| context.verify_mode = OpenSSL::SSL::VERIFY_NONE }
+    control = OpenSSL::SSL::SSLSocket.new(TCPSocket.new("127.0.0.1", port), unverified)
+    control.connect
+    control.write("control")
+    control.close
+    wait_for("the control message") { !received.empty? }
+    assert_equal ["control"], Array.new(received.size) { received.pop }
+  ensure
+    listener&.close
+    acceptor&.join(1)
+  end
+
   LEASE_FAULTS = {
     "a_grant_that_is_not_json" => ["{not json", "Lease grant body was not valid JSON. Plan ignored."],
     "a_grant_with_a_binary_body" => ["\xFF\xFE\x00\x01{".b, "Lease grant body was not valid JSON. Plan ignored."],
@@ -365,6 +402,23 @@ class HireFire::WireTest < Minitest::Test
   end
 
   private
+
+  def self_signed_context
+    key = OpenSSL::PKey::RSA.new(2048)
+    certificate = OpenSSL::X509::Certificate.new
+    certificate.version = 2
+    certificate.serial = 1
+    certificate.subject = OpenSSL::X509::Name.parse("/CN=127.0.0.1")
+    certificate.issuer = certificate.subject
+    certificate.public_key = key.public_key
+    certificate.not_before = Time.now - 60
+    certificate.not_after = Time.now + 3600
+    certificate.sign(key, OpenSSL::Digest.new("SHA256"))
+    OpenSSL::SSL::SSLContext.new.tap do |context|
+      context.cert = certificate
+      context.key = key
+    end
+  end
 
   def serve_request(queued_for:)
     HireFire::Middleware.new(APP).call("HTTP_X_REQUEST_START" => "t=#{Time.now.to_f - queued_for}")

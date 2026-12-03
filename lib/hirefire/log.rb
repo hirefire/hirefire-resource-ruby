@@ -4,11 +4,10 @@ module HireFire
   module Log
     extend self
 
-    CREDENTIALS = %r{(://)\S*@}
     UNPRINTABLE = /[\p{C}\p{Z}&&[^ ]]/
     SHORT_ESCAPES = {"\n" => '\n', "\r" => '\r', "\t" => '\t'}.freeze
     UNSHOWN = "an error that cannot be shown (%s)"
-    private_constant :CREDENTIALS, :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN
+    private_constant :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN
 
     def format_error(error)
       "#{clean(error.class.to_s)}: #{clean(error.message.to_s)}"
@@ -30,7 +29,15 @@ module HireFire
     private
 
     def clean(text)
-      utf8(text).gsub(CREDENTIALS, '\1***@').gsub(UNPRINTABLE) { |char| escape(char) }
+      hide(utf8(text)).gsub(UNPRINTABLE) { |char| escape(char) }
+    end
+
+    def hide(text)
+      text.gsub(/\S+/) do |run|
+        start = run.index("://")
+        stop = start && run.rindex("@")
+        (stop && stop >= start + 3) ? "#{run[0, start + 3]}***#{run[stop..]}" : run
+      end
     end
 
     def type_name(error)

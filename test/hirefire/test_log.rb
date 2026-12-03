@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "timeout"
 
 class HireFire::LogTest < Minitest::Test
   def test_delegates_to_the_logger
@@ -107,6 +108,15 @@ class HireFire::LogTest < Minitest::Test
 
   def test_format_error_hides_credentials_before_it_escapes_so_a_line_break_ends_a_url
     assert_equal 'RuntimeError: amqp://host\nadmin@example.com', format_message("amqp://host\nadmin@example.com")
+  end
+
+  def test_format_error_hides_credentials_in_a_long_run_of_urls_within_two_seconds
+    message = "http://a," * 16_000
+
+    formatted = Timeout.timeout(2) { format_message(message) }
+
+    assert_equal "RuntimeError: #{message}", formatted
+    assert_equal "RuntimeError: http://***@a,", format_message("http://u:p@a," * 3)
   end
 
   def test_format_error_replaces_invalid_bytes

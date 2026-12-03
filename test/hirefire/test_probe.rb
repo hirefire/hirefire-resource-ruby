@@ -183,6 +183,16 @@ class HireFire::ProbeTest < Minitest::Test
     assert_equal 3, lines.size
   end
 
+  def test_a_log_line_writes_an_adapter_name_that_would_break_it_as_an_escape
+    io = StringIO.new
+    probe = HireFire::Probe.start
+    probe.record({"adapter" => "side\u{85}kiq", "strategy" => "jqs", "queues" => []}, 1)
+
+    probe.log_to(Logger.new(io))
+
+    assert_includes io.string, 'sample adapter="side\x85kiq" strategy=jqs'
+  end
+
   def test_log_writes_wave_and_per_op_lines
     logger = Logger.new(io = StringIO.new)
     probe = HireFire::Probe.start

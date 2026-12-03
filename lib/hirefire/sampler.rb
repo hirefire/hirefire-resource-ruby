@@ -35,7 +35,7 @@ module HireFire
         sample_adapter(entry, live)
       end
     rescue StandardError, ScriptError => e
-      Log.safe(logger, :error, "[HireFire] Plan sampler for #{entry.name.inspect} raised #{Log.format_error(e)}")
+      Log.safe(logger, :error, "[HireFire] Plan sampler for #{Log.quote(entry.name)} raised #{Log.format_error(e)}")
     end
 
     def sample_local(entry, live)
@@ -44,7 +44,7 @@ module HireFire
         record("The sampler", entry.name, entry.strategy, live) { job_queue.sample }
       elsif @configuration.job_queues.any?
         @once.log(:warn, :no_local_sampler, entry.name) do
-          "[HireFire] No config.dyno sampler is named #{entry.name.inspect}, so this process " \
+          "[HireFire] No config.dyno sampler is named #{Log.quote(entry.name)}, so this process " \
             "samples nothing for it. Check the name, or select an adapter for it in the HireFire UI."
         end
       end
@@ -53,14 +53,14 @@ module HireFire
     def sample_adapter(entry, live)
       if @configuration.job_queues.find_by_name(entry.name)
         @once.log(:warn, :plan_override, entry.name) do
-          "[HireFire] A HireFire UI adapter is configured for #{entry.name.inspect}, so " \
-            "config.dyno(#{entry.name.inspect}) with a local sampler is ignored. You can remove that " \
+          "[HireFire] A HireFire UI adapter is configured for #{Log.quote(entry.name)}, so " \
+            "config.dyno(#{Log.quote(entry.name)}) with a local sampler is ignored. You can remove that " \
             "local configuration. The UI adapter is used instead."
         end
       end
       if entry.truncated?
         @once.log(:error, :queues_truncated, entry.name) do
-          "[HireFire] Plan queue list for #{entry.name.inspect} truncated to #{Plan::MAX_QUEUES} names."
+          "[HireFire] Plan queue list for #{Log.quote(entry.name)} truncated to #{Plan::MAX_QUEUES} names."
         end
       end
 
@@ -75,11 +75,11 @@ module HireFire
       if Sample.valid?(value)
         @configuration.buffer.sample(name, strategy, Sample.coerce(value))
       else
-        Log.safe(logger, :error, "[HireFire] #{label} for #{name.inspect} returned " \
+        Log.safe(logger, :error, "[HireFire] #{label} for #{Log.quote(name)} returned " \
           "#{Sample.format(value)}, expected a non-negative number. Sample dropped.")
       end
     rescue StandardError, ScriptError => e
-      Log.safe(logger, :error, "[HireFire] #{label} for #{name.inspect} raised #{Log.format_error(e)}")
+      Log.safe(logger, :error, "[HireFire] #{label} for #{Log.quote(name)} raised #{Log.format_error(e)}")
     end
 
     def logger

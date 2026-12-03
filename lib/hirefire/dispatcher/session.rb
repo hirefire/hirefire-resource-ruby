@@ -281,7 +281,7 @@ module HireFire
 
         Payload.build(data, liveness: liveness, since: @last_rqt_second, trace: trace) do |name, strategy|
           @once.log(:error, :out_of_range, [name, strategy]) do
-            "[HireFire] Omitting #{strategy} seconds of #{name.inspect}: a value is out of range."
+            "[HireFire] Omitting #{strategy} seconds of #{Log.quote(name)}: a value is out of range."
           end
         end
       end

@@ -86,7 +86,7 @@ module HireFire
 
       def warn_missing_queue_once(name)
         HireFire.configuration.once.log(:warn, :missing_queue, name) do
-          "[HireFire] RabbitMQ queue #{name.inspect} does not exist. It counts as 0 messages."
+          "[HireFire] RabbitMQ queue #{Log.quote(name)} does not exist. It counts as 0 messages."
         end
       end
 

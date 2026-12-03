@@ -29,6 +29,14 @@ class HireFire::Plan::EntryTest < Minitest::Test
     assert_equal 'Unknown plan strategy "rpm" for "worker". Entry skipped.', local.problem_message
   end
 
+  def test_the_text_of_a_problem_writes_a_name_an_adapter_and_a_strategy_on_one_line
+    unknown = entry("name" => "wor\u{a0}ker", "adapter" => "side\u{85}kiq")
+    local = entry("adapter" => nil, "strategy" => "r\u{a0}pm\u{85}")
+
+    assert_equal 'Unknown plan adapter "side\x85kiq" for "wor\xa0ker". Entry skipped.', unknown.problem_message
+    assert_equal 'Unknown plan strategy "r\xa0pm\x85" for "worker". Entry skipped.', local.problem_message
+  end
+
   def test_an_adapter_the_client_does_not_know_is_a_problem
     unknown = entry("adapter" => "nope")
 

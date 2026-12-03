@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 module HireFire
   module Log
     extend self
@@ -13,6 +15,12 @@ module HireFire
       "#{clean(error.class.to_s)}: #{clean(error.message.to_s)}"
     rescue StandardError, ScriptError
       format(UNSHOWN, clean(type_name(error)))
+    end
+
+    def quote(value)
+      return value.inspect unless value.is_a?(String)
+
+      JSON.generate(utf8(value)).gsub(UNPRINTABLE) { |char| escape(char) }
     end
 
     def verbose?

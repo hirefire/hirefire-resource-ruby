@@ -143,6 +143,19 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     assert_equal 3, HireFire::Macro::Bunny.job_queue_size(:default, :missing, connection: connection)
   end
 
+  def test_the_warning_for_a_missing_queue_writes_a_name_that_would_break_the_line_as_an_escape
+    log = StringIO.new
+    HireFire.configuration.logger = Logger.new(log)
+    channel = mock("channel")
+    channel.expects(:queue).with("mis\u{85}sing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND", channel, nil))
+    channel.expects(:close).never
+    connection = mock("connection")
+    connection.expects(:create_channel).once.returns(channel)
+
+    assert_equal 0, HireFire::Macro::Bunny.job_queue_size("mis\u{85}sing", connection: connection)
+    assert_includes log.string, 'RabbitMQ queue "mis\x85sing" does not exist. It counts as 0 messages.'
+  end
+
   def test_missing_queue_warning_is_logged_once_per_queue
     log = StringIO.new
     HireFire.configuration.logger = Logger.new(log)

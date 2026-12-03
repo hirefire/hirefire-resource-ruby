@@ -9,13 +9,13 @@ module HireFire
       }.freeze
 
       PROBLEMS = {
-        unknown_strategy: "Unknown plan strategy %<strategy>p for %<name>p. Entry skipped.",
-        unknown_adapter: "Unknown plan adapter %<adapter>p for %<name>p. Entry skipped.",
-        unloaded_adapter: "Plan adapter %<adapter>p for %<name>p is not loaded in this process. Entry skipped.",
-        unsupported_strategy: "Plan adapter %<adapter>p does not support strategy %<strategy>p for %<name>p. Entry skipped.",
-        queues_required: "Plan adapter %<adapter>p for %<name>p requires named queues. Entry skipped.",
-        queues_not_a_list: "Plan queues for %<name>p must be an array. Entry skipped.",
-        no_valid_queues: "Plan queue list for %<name>p had no valid names. Entry skipped."
+        unknown_strategy: "Unknown plan strategy %<strategy>s for %<name>s. Entry skipped.",
+        unknown_adapter: "Unknown plan adapter %<adapter>s for %<name>s. Entry skipped.",
+        unloaded_adapter: "Plan adapter %<adapter>s for %<name>s is not loaded in this process. Entry skipped.",
+        unsupported_strategy: "Plan adapter %<adapter>s does not support strategy %<strategy>s for %<name>s. Entry skipped.",
+        queues_required: "Plan adapter %<adapter>s for %<name>s requires named queues. Entry skipped.",
+        queues_not_a_list: "Plan queues for %<name>s must be an array. Entry skipped.",
+        no_valid_queues: "Plan queue list for %<name>s had no valid names. Entry skipped."
       }.freeze
 
       attr_reader :name, :strategy, :adapter
@@ -43,7 +43,7 @@ module HireFire
       end
 
       def problem_message
-        format(PROBLEMS.fetch(problem), name: @name, strategy: @strategy, adapter: @adapter)
+        format(PROBLEMS.fetch(problem), name: Log.quote(@name), strategy: Log.quote(@strategy), adapter: Log.quote(@adapter))
       end
 
       def key

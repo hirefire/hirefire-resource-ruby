@@ -19,7 +19,7 @@ module HireFire
       text = value.class.name
       preview = value.nil? ? "nil" : value.to_s
       preview = "#{preview.byteslice(0, 64)}…" if preview.bytesize > 64
-      "#{text}(#{preview.inspect})"
+      "#{text}(#{Log.quote(preview)})"
     rescue
       value.class.name
     end

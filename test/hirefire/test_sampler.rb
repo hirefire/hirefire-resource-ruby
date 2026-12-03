@@ -88,6 +88,45 @@ class HireFire::SamplerTest < Minitest::Test
     assert_includes @log.string, %(returned String("x#{"b" * 63}…"), expected)
   end
 
+  def test_a_rejected_value_reads_the_same_in_the_log_in_a_process_whose_locale_is_not_utf8
+    HireFire.configuration.dyno(:worker) { "café" }
+    external = Encoding.default_external
+    verbose, $VERBOSE = $VERBOSE, nil
+    Encoding.default_external = Encoding::US_ASCII
+
+    sample_plan(local("worker"))
+
+    assert_includes @log.string, 'returned String("café"), expected'
+  ensure
+    Encoding.default_external = external
+    $VERBOSE = verbose
+  end
+
+  def test_a_name_that_would_break_a_log_line_is_written_as_an_escape_in_every_line_of_the_sampler
+    name = "wor\u{85}ker"
+    HireFire.configuration.dyno(name) { "many" }
+    broken = plan_adapter(job_queue_size: 1)
+    broken.define_singleton_method(:library_loaded?) { raise "hook boom" }
+    raising = plan_adapter(job_queue_size: -> { raise "size boom" })
+
+    with_plan_adapters("resque" => broken, "sidekiq" => raising) do
+      sample_plan(
+        planned(name, "adapter" => "resque"),
+        local(name),
+        local("mai\u{85}ler"),
+        planned(name, "queues" => Array.new(70) { |index| "q#{index}" })
+      )
+    end
+
+    quoted = '"wor\x85ker"'
+    assert_includes @log.string, "Plan sampler for #{quoted} raised RuntimeError: hook boom"
+    assert_includes @log.string, %(The sampler for #{quoted} returned String("many"), expected)
+    assert_includes @log.string, 'No config.dyno sampler is named "mai\x85ler", so this process'
+    assert_includes @log.string, "A HireFire UI adapter is configured for #{quoted}, so config.dyno(#{quoted}) with"
+    assert_includes @log.string, "Plan queue list for #{quoted} truncated to 64 names."
+    assert_includes @log.string, "Plan sampler for #{quoted} raised RuntimeError: size boom"
+  end
+
   def test_a_value_that_is_not_a_number_from_zero_up_is_dropped_and_named_in_the_log
     values = ["10", nil, -1, Float::INFINITY, Float::NAN, true].each
     HireFire.configuration.dyno(:worker) { values.next }

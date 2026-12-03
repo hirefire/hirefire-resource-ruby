@@ -200,6 +200,29 @@ class HireFire::LogTest < Minitest::Test
     HireFire::Log.format_error(RuntimeError.new(message))
   end
 
+  def test_quote_writes_a_text_that_can_be_printed_as_its_json_text
+    ["worker", "a b", 'say "hi"', "back\\slash", "é 日本", ""].each do |text|
+      assert_equal JSON.generate(text), HireFire::Log.quote(text)
+    end
+    assert_equal '"first\nsecond\ttab"', HireFire::Log.quote("first\nsecond\ttab")
+  end
+
+  def test_quote_writes_what_json_leaves_in_a_text_and_what_would_break_a_line_as_an_escape
+    assert_equal '"a\u2028b\x85c"', HireFire::Log.quote("a\u{2028}b\u{85}c")
+    assert_equal '"a\u2029b\x7fc\xa0d"', HireFire::Log.quote("a\u{2029}b\u{7f}c\u{a0}d")
+  end
+
+  def test_quote_shows_a_value_that_is_no_text_as_ruby_does
+    assert_equal "nil", HireFire::Log.quote(nil)
+    assert_equal "7", HireFire::Log.quote(7)
+    assert_equal ":worker", HireFire::Log.quote(:worker)
+  end
+
+  def test_quote_replaces_invalid_bytes_and_reads_binary_text_as_utf8
+    assert_equal %("caf\u{FFFD}"), HireFire::Log.quote("caf\xE9")
+    assert_equal %("café"), HireFire::Log.quote("caf\xC3\xA9".b)
+  end
+
   def test_safe_returns_logger_result_on_success
     logger = Object.new
     logger.define_singleton_method(:info) { |msg| "logged:#{msg}" }

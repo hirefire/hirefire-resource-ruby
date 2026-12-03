@@ -690,6 +690,21 @@ class HireFire::PlanTest < Minitest::Test
     HireFire::Plan.const_set(:ADAPTERS, original)
   end
 
+  def test_a_hook_that_raises_is_logged_with_a_name_that_cannot_break_the_line
+    original = HireFire::Plan::ADAPTERS
+    bad = stub_macro { |m| m.define_singleton_method(:before_sample_job_queues) { raise "before boom" } }
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, {"ba\u{85}d" => bad})
+    log = StringIO.new
+
+    HireFire::Plan.around_job_queue_sample(Logger.new(log)) { :ok }
+
+    assert_includes log.string, '[HireFire] before_sample_job_queues for "ba\x85d" raised RuntimeError: before boom'
+  ensure
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, original)
+  end
+
   def test_around_job_queue_sample_rescues_raising_before_hook_and_still_runs_body_and_after
     original = HireFire::Plan::ADAPTERS
     events = []

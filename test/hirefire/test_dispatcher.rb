@@ -1740,6 +1740,18 @@ class HireFire::DispatcherTest < Minitest::Test
     refute_includes log.string, "Dropped metrics payload"
   end
 
+  def test_the_line_for_a_value_over_the_limit_writes_a_name_that_would_break_it_as_an_escape
+    stub_lease
+    capture_ingest_bodies
+
+    Timecop.freeze Time.at(1000) do
+      HireFire.configuration.buffer.sample("wor\u{85}ker", "jqs", HireFire::Dispatcher::METRIC_VALUE_LIMIT * 2)
+      session.report
+    end
+
+    assert_includes log.string, 'Omitting jqs seconds of "wor\x85ker": a value is out of range.'
+  end
+
   def test_a_request_queue_time_mean_over_the_limit_is_left_out_and_logged
     stub_lease
     bodies = capture_ingest_bodies

@@ -49,7 +49,7 @@ module HireFire
       ADAPTERS.each do |name, macro|
         yield name, macro
       rescue => e
-        Log.safe(logger, :error, "[HireFire] #{hook} for #{name.inspect} raised #{Log.format_error(e)}")
+        Log.safe(logger, :error, "[HireFire] #{hook} for #{Log.quote(name)} raised #{Log.format_error(e)}")
       end
     end
   end

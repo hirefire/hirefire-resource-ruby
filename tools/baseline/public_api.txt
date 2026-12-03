@@ -175,9 +175,11 @@ class HireFire::Lease::GrantBody < Struct
   TTL_BOUNDS = 5..3600
 module HireFire::Log
   .format_error(error) [HireFire::Log]
+  .quote(value) [HireFire::Log]
   .safe(logger, level, message) [HireFire::Log]
   .verbose?() [HireFire::Log]
   #format_error(error)
+  #quote(value)
   #safe(logger, level, message)
   #verbose?()
 module HireFire::Macro
@@ -443,7 +445,7 @@ class HireFire::Plan::Entry
   #working()
   #working?()
   METHODS = {"jql" => :job_queue_latency, "jqs" => :job_queue_size}
-  PROBLEMS = Hash (650 bytes, sha256 7f299314aa6e)
+  PROBLEMS = Hash (650 bytes, sha256 b40ec32fc4c9)
 module HireFire::Plan::Hooks
   #after_sample_job_queues(token = ?)
   #before_sample_job_queues()

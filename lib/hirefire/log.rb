@@ -8,6 +8,7 @@ module HireFire
     UNPRINTABLE = /[\p{C}\p{Z}&&[^ ]]/
     SHORT_ESCAPES = {"\n" => '\n', "\r" => '\r', "\t" => '\t'}.freeze
     UNSHOWN = "an error that cannot be shown (%s)"
+    private_constant :CREDENTIALS, :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN
 
     def format_error(error)
       "#{clean(error.class.to_s)}: #{clean(error.message.to_s)}"

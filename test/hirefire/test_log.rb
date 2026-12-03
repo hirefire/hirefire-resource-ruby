@@ -158,9 +158,20 @@ class HireFire::LogTest < Minitest::Test
     end
   end
 
+  class MessageMissingError < StandardError
+    def message
+      raise NotImplementedError, "no message on this platform"
+    end
+  end
+
   def test_format_error_names_the_class_when_the_message_cannot_be_read
     assert_equal "an error that cannot be shown (HireFire::LogTest::MessageRaisesError)",
       HireFire::Log.format_error(MessageRaisesError.new)
+  end
+
+  def test_format_error_names_the_class_when_the_message_raises_a_script_error
+    assert_equal "an error that cannot be shown (HireFire::LogTest::MessageMissingError)",
+      HireFire::Log.format_error(MessageMissingError.new)
   end
 
   def test_format_error_names_the_class_when_the_class_does_not_give_its_name

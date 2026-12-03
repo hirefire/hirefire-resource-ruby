@@ -94,6 +94,7 @@ module HireFire
       Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{e.message}")
     end
     thread.name = "hirefire-handoff"
+    thread.thread_variable_set(:fork_safe, true)
     thread
   end
 

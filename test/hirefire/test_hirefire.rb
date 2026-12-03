@@ -318,6 +318,23 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_the_watch_for_the_children_is_marked_fork_safe_as_the_loop_threads_are
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    Process.stubs(:kill).raises(Errno::EPERM)
+    HireFire::Dispatcher.any_instance.expects(:start).never
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+      watch = Thread.list.find { |thread| thread.name == "hirefire-handoff" }
+
+      assert watch.thread_variable_get(:fork_safe)
+    ensure
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
   def test_a_child_this_process_may_not_signal_counts_as_alive
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"

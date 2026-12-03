@@ -9,7 +9,7 @@ class FakeServer
     end
   end
 
-  REASONS = {200 => "OK", 401 => "Unauthorized", 413 => "Payload Too Large", 429 => "Too Many Requests", 500 => "Internal Server Error", 503 => "Service Unavailable"}.freeze
+  REASONS = {200 => "OK", 401 => "Unauthorized", 404 => "Not Found", 413 => "Payload Too Large", 429 => "Too Many Requests", 500 => "Internal Server Error", 503 => "Service Unavailable"}.freeze
 
   attr_reader :port
   attr_accessor :on_accept
@@ -20,6 +20,7 @@ class FakeServer
     @counts = Hash.new(0)
     @on_accept = nil
     @requests = []
+    @ignored = []
     @sockets = []
     @workers = []
     @accepted = 0
@@ -39,6 +40,10 @@ class FakeServer
 
   def request_counts
     @mutex.synchronize { @counts.dup }
+  end
+
+  def ignored
+    @mutex.synchronize { @ignored.dup }
   end
 
   def accepted
@@ -69,7 +74,6 @@ class FakeServer
     loop do
       socket = @server.accept
       @mutex.synchronize do
-        @accepted += 1
         @sockets.reject!(&:closed?)
         @workers.select!(&:alive?)
         @sockets << socket
@@ -84,24 +88,40 @@ class FakeServer
   def serve(client)
     case @on_accept
     when :reset
+      count_connection
       return reset(client)
     when :stall
+      count_connection
       return stall(client)
     end
 
+    first = true
     loop do
       request = read_request(client) or break
+      break ignore(client, request) unless request.header("HireFire-Token")
+
       handler = @mutex.synchronize do
+        @accepted += 1 if first
         @counts[request.path] += 1
         @requests << request if @record
         @handler
       end
+      first = false
       break unless respond(client, handler.call(request))
     end
   rescue IOError, SystemCallError
     nil
   ensure
     close(client)
+  end
+
+  def count_connection
+    @mutex.synchronize { @accepted += 1 }
+  end
+
+  def ignore(client, request)
+    @mutex.synchronize { @ignored << request if @record }
+    client.write(format_response(status: 404, headers: {"Connection" => "close"}))
   end
 
   def read_request(client)

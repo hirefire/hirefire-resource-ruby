@@ -140,6 +140,28 @@ class HireFire::WireTest < Minitest::Test
     end
   end
 
+  def test_the_server_counts_only_the_requests_that_carry_the_token_header
+    ENV["DYNO"] = "web.1"
+    socket = TCPSocket.new("127.0.0.1", @server.port)
+    socket.write("GET /stranger HTTP/1.1\r\nHost: 127.0.0.1\r\nUser-Agent: Go-http-client/1.1\r\n\r\n")
+    reply = Timeout.timeout(5) { socket.read }
+
+    assert_match(/\AHTTP\/1\.1 404 /, reply)
+    assert_empty @server.requests
+    assert_empty @server.request_counts
+    assert_equal 0, @server.accepted
+    assert_includes @server.ignored.map(&:path), "/stranger"
+
+    HireFire.configure { |_| }
+    wait_for_request("/metrics/ingest")
+
+    assert_equal ["/metrics/ingest"], @server.requests.map(&:path).uniq
+    assert_equal ["/metrics/ingest"], @server.request_counts.keys
+    assert_equal 1, @server.accepted
+  ensure
+    socket&.close
+  end
+
   def test_a_process_without_a_token_opens_no_connection
     ENV["HIREFIRE_TOKEN"] = nil
     ENV["DYNO"] = "web.1"
@@ -149,6 +171,7 @@ class HireFire::WireTest < Minitest::Test
 
     refute HireFire.configuration.dispatcher.running?
     assert_equal 0, @server.accepted
+    assert_empty @server.ignored.map(&:path).grep(%r{\A/metrics/})
   end
 
   def test_stop_sends_what_is_still_buffered

@@ -89,6 +89,8 @@ class HireFire::ClientTest < Minitest::Test
     ENV["HTTP_PROXY"] = "http://proxy.invalid:8080"
     ENV["https_proxy"] = "http://proxy.invalid:8080"
     ENV["HTTPS_PROXY"] = "http://proxy.invalid:8080"
+    ENV["all_proxy"] = "http://proxy.invalid:8080"
+    ENV["ALL_PROXY"] = "http://proxy.invalid:8080"
 
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     client.submit_samples("[]")
@@ -101,6 +103,8 @@ class HireFire::ClientTest < Minitest::Test
     ENV.delete("HTTP_PROXY")
     ENV.delete("https_proxy")
     ENV.delete("HTTPS_PROXY")
+    ENV.delete("all_proxy")
+    ENV.delete("ALL_PROXY")
   end
 
   def test_submit_samples_raises_on_timeout

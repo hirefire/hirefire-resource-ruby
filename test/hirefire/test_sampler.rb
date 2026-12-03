@@ -98,7 +98,7 @@ class HireFire::SamplerTest < Minitest::Test
     assert_equal 6, @log.string.scan('The sampler for "worker" returned').size
     assert_includes @log.string, 'returned String("10"), expected a non-negative number. Sample dropped.'
     assert_includes @log.string, 'Integer("-1")'
-    assert_includes @log.string, 'NilClass("")'
+    assert_includes @log.string, 'returned NilClass("nil"), expected a non-negative number. Sample dropped.'
   end
 
   def test_a_number_that_converts_to_no_finite_number_is_dropped_and_named_in_the_log

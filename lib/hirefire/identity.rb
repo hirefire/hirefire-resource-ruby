@@ -24,7 +24,8 @@ module HireFire
       else
         dyno.sub(/-[A-Za-z0-9]+-[A-Za-z0-9]+\z/, "")
       end
-      name unless name.to_s.empty?
+      name = name.to_s.strip
+      name unless name.empty?
     end
 
     def render_service

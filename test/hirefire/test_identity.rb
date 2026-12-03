@@ -118,6 +118,13 @@ class HireFire::IdentityTest < Minitest::Test
     assert_equal "worker-abc123", HireFire::Identity.resolve
   end
 
+  def test_the_name_cut_from_the_dyno_is_read_without_surrounding_whitespace
+    ENV["DYNO"] = "web .1"
+
+    assert_equal "web", HireFire::Identity.heroku_dyno
+    assert_equal "web", HireFire::Identity.resolve
+  end
+
   def test_dyno_that_strips_to_empty_is_unresolved
     ENV["DYNO"] = ".1"
     assert_nil HireFire::Identity.resolve

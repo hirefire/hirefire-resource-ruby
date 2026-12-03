@@ -572,10 +572,12 @@ class HireFire::MiddlewareTest < Minitest::Test
       config.dyno(:web)
     end
 
-    request = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")
-    @middleware.call(request)
+    Timecop.freeze Time.at(1_700_000_001) do
+      request = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")
+      @middleware.call(request)
 
-    assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
+      assert_empty HireFire.configuration.buffer.flush
+    end
   end
 
   def test_a_request_in_a_one_off_dyno_is_not_measured_and_starts_nothing

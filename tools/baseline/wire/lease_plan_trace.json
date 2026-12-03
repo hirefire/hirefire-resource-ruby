@@ -23,10 +23,6 @@
           "golden-token"
         ],
         [
-          "Hirefire-Agent",
-          "Ruby-2.0.0"
-        ],
-        [
           "Hirefire-Process-Id",
           "<uuid>"
         ],
@@ -65,10 +61,6 @@
         [
           "Hirefire-Token",
           "golden-token"
-        ],
-        [
-          "Hirefire-Agent",
-          "Ruby-2.0.0"
         ],
         [
           "Host",

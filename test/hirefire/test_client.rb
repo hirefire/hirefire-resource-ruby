@@ -30,7 +30,7 @@ class HireFire::ClientTest < Minitest::Test
         headers: {
           "Content-Type" => "application/json",
           "HireFire-Token" => "test-token-value",
-          "HireFire-Agent" => "Ruby-#{HireFire::VERSION}"
+          "User-Agent" => "hirefire-resource-ruby/#{HireFire::VERSION}"
         }
       )
       .to_return(status: 200)
@@ -321,7 +321,7 @@ class HireFire::ClientTest < Minitest::Test
     request = stub_request(:post, "https://data.hirefire.io/metrics/lease")
       .with(headers: {
         "HireFire-Token" => "test-token-value",
-        "HireFire-Agent" => "Ruby-#{HireFire::VERSION}",
+        "User-Agent" => "hirefire-resource-ruby/#{HireFire::VERSION}",
         "HireFire-Process-ID" => "abc123"
       })
       .to_return(status: 200, headers: {
@@ -581,17 +581,20 @@ class HireFire::ClientTest < Minitest::Test
     assert_requested request
   end
 
-  def test_request_lease_sends_the_agent_header
-    request = stub_request(:post, "https://data.hirefire.io/metrics/lease")
-      .with(headers: {"HireFire-Agent" => "Ruby-#{HireFire::VERSION}"})
+  def test_neither_request_sends_a_hirefire_agent_header
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
       .to_return(status: 200, headers: {
         "HireFire-Lease-Granted" => "false",
         "HireFire-Sample-Frequency" => "15"
       })
 
+    client.submit_samples("[]")
     client.request_lease("abc123")
 
-    assert_requested request
+    assert_requested(:post, %r{\Ahttps://data\.hirefire\.io/metrics/(ingest|lease)\z}, times: 2) do |request|
+      request.headers.keys.none? { |name| name.casecmp?("HireFire-Agent") }
+    end
   end
 
   def test_request_lease_raises_without_a_token_and_sends_nothing

@@ -60,7 +60,6 @@ module HireFire
       request["User-Agent"] = "hirefire-resource-ruby/#{HireFire::VERSION}"
       request["Content-Type"] = "application/json"
       request["HireFire-Token"] = token
-      request["HireFire-Agent"] = "Ruby-#{HireFire::VERSION}"
       request.body = body
       response = execute(uri, request)
       return response if response.ok? || response.unauthorized? || response.too_large?
@@ -74,7 +73,6 @@ module HireFire
       request = Net::HTTP::Post.new(uri.request_uri)
       request["User-Agent"] = "hirefire-resource-ruby/#{HireFire::VERSION}"
       request["HireFire-Token"] = token
-      request["HireFire-Agent"] = "Ruby-#{HireFire::VERSION}"
       request["HireFire-Process-ID"] = process_id
       execute(uri, request)
     end

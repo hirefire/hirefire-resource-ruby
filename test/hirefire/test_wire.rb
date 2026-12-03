@@ -51,7 +51,8 @@ class HireFire::WireTest < Minitest::Test
       assert_equal "POST", request.verb
       assert_equal "application/json", request.header("Content-Type")
       assert_equal "wire-token", request.header("HireFire-Token")
-      assert_equal "Ruby-#{HireFire::VERSION}", request.header("HireFire-Agent")
+      assert_equal "hirefire-resource-ruby/#{HireFire::VERSION}", request.header("User-Agent")
+      assert_nil request.header("HireFire-Agent")
       assert_equal %([{"name":"web","metrics":{"rqt":{"#{EPOCH}":[25.0,1]}}}]), request.body
     end
   end
@@ -113,7 +114,8 @@ class HireFire::WireTest < Minitest::Test
     assert_equal "POST", lease.verb
     assert_equal "", lease.body
     assert_equal "wire-token", lease.header("HireFire-Token")
-    assert_equal "Ruby-#{HireFire::VERSION}", lease.header("HireFire-Agent")
+    assert_equal "hirefire-resource-ruby/#{HireFire::VERSION}", lease.header("User-Agent")
+    assert_nil lease.header("HireFire-Agent")
     assert_match UUID, lease.header("HireFire-Process-ID")
     assert_match(/\A\[\{"name":"worker","metrics":\{"jqs":\{"\d{10}":42\}\}\}\]\z/, ingest.body)
   end

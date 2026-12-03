@@ -76,7 +76,6 @@ walk(HireFire, [], lines)
 root = File.expand_path("../..", __dir__)
 path = ENV["TOOLS_API_OUT"] || (ENV["TOOLS_RUN"] ? Tools.results("public_api.txt") : File.join(root, "tools/baseline/public_api.txt"))
 header = [
-  "commit #{`git -C #{root} rev-parse HEAD`.strip}",
   "gemfile #{File.basename(ENV.fetch("BUNDLE_GEMFILE"))}",
   ""
 ]

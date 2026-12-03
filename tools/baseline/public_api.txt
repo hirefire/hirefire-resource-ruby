@@ -1,4 +1,3 @@
-commit c2d30d33adb2f38f11a05bbc3a36f6d0356addf2
 gemfile rails_8.gemfile
 
 module HireFire

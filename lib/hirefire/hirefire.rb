@@ -42,7 +42,7 @@ module HireFire
   end
 
   def after_fork_in_parent(child)
-    return unless configuration.prefork_web_handoff?
+    return unless configuration.prefork_web_handoff? && configuration.token
 
     HANDOFF_LOCK.synchronize do
       configuration.stop_dispatcher(flush: false)

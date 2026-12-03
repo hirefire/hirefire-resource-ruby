@@ -304,6 +304,20 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_a_web_parent_without_a_token_does_not_watch_its_children
+    ENV["DYNO"] = "web.1"
+    Process.stubs(:kill).raises(Errno::EPERM)
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+
+      assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+    ensure
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
   def test_a_child_this_process_may_not_signal_counts_as_alive
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
@@ -405,6 +419,7 @@ class HireFireTest < Minitest::Test
   end
 
   def test_after_fork_in_parent_stops_without_flush
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     flush_args = []
     config = HireFire.configuration
@@ -439,6 +454,7 @@ class HireFireTest < Minitest::Test
   end
 
   def test_after_fork_in_parent_logs_stop_failure
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     log = StringIO.new
     config = HireFire.configuration

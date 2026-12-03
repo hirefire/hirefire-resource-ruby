@@ -123,7 +123,7 @@ module HireFire
     def connection(uri)
       return @http if reusable?
 
-      http = Net::HTTP.new(uri.host, uri.port, nil)
+      http = Net::HTTP.new(uri.hostname, uri.port, nil)
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = @timeout
       http.read_timeout = @timeout
@@ -165,7 +165,7 @@ module HireFire
         uri = parse_http_url(url)
         raise Errors::RequestError, "HIREFIRE_DATA_URL must be an http or https URL with a host." unless uri
 
-        if uri.scheme == "http" && !LOCAL_HOSTS.include?(uri.hostname)
+        if uri.scheme == "http" && !LOCAL_HOSTS.include?(uri.hostname.downcase)
           @configuration.warn_plain_http_data_url_once(uri.hostname)
         end
         url
@@ -174,7 +174,7 @@ module HireFire
 
     def parse_http_url(url)
       uri = URI.parse(url)
-      uri if uri.is_a?(URI::HTTP) && uri.hostname
+      uri if uri.is_a?(URI::HTTP) && !uri.hostname.to_s.empty?
     rescue URI::InvalidURIError
       nil
     end

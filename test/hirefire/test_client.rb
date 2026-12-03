@@ -486,7 +486,7 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_a_plain_http_data_url_on_this_host_and_an_https_url_do_not_warn
-    ["http://localhost:9999", "http://127.0.0.1:9999", "http://[::1]:9999", "https://collector.example.com"].each do |url|
+    ["http://localhost:9999", "http://LocalHost:9999", "http://127.0.0.1:9999", "http://[::1]:9999", "https://collector.example.com"].each do |url|
       ENV["HIREFIRE_DATA_URL"] = url
       stub_request(:post, "#{url}/metrics/ingest").to_return(status: 200)
 
@@ -494,6 +494,17 @@ class HireFire::ClientTest < Minitest::Test
     end
 
     assert_empty log.string
+  ensure
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
+  def test_an_ipv6_address_in_the_data_url_reaches_the_connection_without_its_brackets
+    ENV["HIREFIRE_DATA_URL"] = "http://[::1]:9999"
+    stub_request(:post, "http://[::1]:9999/metrics/ingest").to_return(status: 200)
+
+    client.submit_samples("[]")
+
+    assert_equal "::1", client.instance_variable_get(:@http).address
   ensure
     ENV.delete("HIREFIRE_DATA_URL")
   end
@@ -510,7 +521,7 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_a_data_url_that_is_not_an_http_url_with_a_host_fails_the_request_with_a_reason
-    ["collector.example.com", "ftp://collector.example.com", "https://", "ht tp://collector.example.com", "//collector.example.com"].each do |url|
+    ["collector.example.com", "ftp://collector.example.com", "https://", "http:///metrics", "ht tp://collector.example.com", "//collector.example.com"].each do |url|
       ENV["HIREFIRE_DATA_URL"] = url
 
       error = assert_raises(HireFire::Errors::RequestError, "#{url.inspect} was accepted") do

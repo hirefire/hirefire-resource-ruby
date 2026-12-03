@@ -101,8 +101,11 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_dyno_name_errors_say_what_was_given
-    error = assert_raises(ArgumentError) { @configuration.dyno("  ") }
-    assert_equal 'config.dyno requires a dyno name as its first argument (got "").', error.message
+    error = assert_raises(ArgumentError) { @configuration.dyno("   ") }
+    assert_equal 'config.dyno requires a dyno name as its first argument (got "   ").', error.message
+
+    error = assert_raises(ArgumentError) { @configuration.dyno(nil) }
+    assert_equal "config.dyno requires a dyno name as its first argument (got nil).", error.message
 
     error = assert_raises(ArgumentError) { @configuration.dyno("w" * 129) { 1 } }
     assert_equal "config.dyno name exceeds 128 bytes (got 129).", error.message

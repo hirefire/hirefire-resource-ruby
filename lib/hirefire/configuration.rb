@@ -149,12 +149,12 @@ module HireFire
 
     private
 
-    def coerce_name!(name)
-      name = name.to_s.strip
+    def coerce_name!(given)
+      name = given.to_s.strip
 
       if name.empty?
         raise ArgumentError,
-          "config.dyno requires a dyno name as its first argument (got #{name.inspect})."
+          "config.dyno requires a dyno name as its first argument (got #{given.inspect})."
       end
 
       if name.bytesize > Identity::MAX_NAME_BYTES

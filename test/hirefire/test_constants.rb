@@ -39,7 +39,7 @@ class HireFire::ConstantsTest < Minitest::Test
         ],
         "Source::CPU::Usage::CEDAR_SHARED_ENTITLEMENTS" => {536_870_912 => 1.0, 1_073_741_824 => 2.0},
         "Strategy names" => %w[rqt jql jqs cpu wrk],
-        "Macro::Bunny::SAMPLE_CONNECTION_OPTIONS" => {connection_timeout: 5, continuation_timeout: 5_000, read_timeout: 5, write_timeout: 5, automatically_recover: false},
+        "Macro::Bunny::SAMPLE_CONNECTION_OPTIONS" => {connection_timeout: 5, continuation_timeout: 5_000, read_timeout: 5, write_timeout: 5, automatically_recover: false, recover_from_connection_close: false},
         "Macro::Resque budgets" => [1_000, 50_000, 2.0],
         "Macro::Sidekiq budgets" => [1_000, 50_000, 2.0, 20_000, 10_000],
         "Macro::SolidQueue::REGISTERED_QUEUE_TTL" => 60.0

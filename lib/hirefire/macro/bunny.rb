@@ -15,12 +15,44 @@ module HireFire
       extend HireFire::Errors::JobQueueLatencyUnsupported
       extend self
 
+      # Takes what Bunny reports about a connection from its reader thread,
+      # and keeps none of it: the macro asks a connection whether it is open
+      # before every sample. Without it, Bunny 2 raises a lost connection
+      # into the thread that opened it, at whatever that thread does then.
+      # It goes to Bunny beside SAMPLE_CONNECTION_OPTIONS, which holds values.
+      module SessionErrors
+        extend self
+
+        def raise(*)
+        end
+
+        def all
+          []
+        end
+
+        def any?
+          false
+        end
+
+        def clear
+        end
+
+        def raise_first!
+        end
+      end
+      private_constant :SessionErrors
+
+      # The macro replaces a connection that is no longer open, so Bunny
+      # recovers none: not after a network failure, and not after a close
+      # that the broker sent, which Bunny recovers from by a setting of
+      # its own.
       SAMPLE_CONNECTION_OPTIONS = {
         connection_timeout: 5,
         continuation_timeout: 5_000,
         read_timeout: 5,
         write_timeout: 5,
-        automatically_recover: false
+        automatically_recover: false,
+        recover_from_connection_close: false
       }.freeze
 
       @connection_mutex = Mutex.new
@@ -104,7 +136,10 @@ module HireFire
 
       def acquire_connection(amqp_url)
         session = nil
-        session = ::Bunny.new(resolve_amqp_url(amqp_url), SAMPLE_CONNECTION_OPTIONS)
+        session = ::Bunny.new(
+          resolve_amqp_url(amqp_url),
+          SAMPLE_CONNECTION_OPTIONS.merge(session_error_handler: SessionErrors)
+        )
         session.start
         session
       rescue

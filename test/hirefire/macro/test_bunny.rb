@@ -3,6 +3,7 @@
 require "test_helper"
 require "timeout"
 require "socket"
+require "uri"
 
 ENV["AMQP_URL"] ||= "amqp://guest:guest@127.0.0.1:#{ENV.fetch("RABBITMQ_PORT", 5672)}"
 
@@ -316,6 +317,45 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       assert_equal before + 1, open_sessions
     end
   ensure
+    HireFire::Macro::Bunny.release
+  end
+
+  def test_a_connection_of_the_macro_is_not_recovered_by_bunny_and_reports_no_error_to_a_thread
+    with_connection(queue: :reuse_options) do |_connection, _channel, queue|
+      assert_size 0, queue.name, amqp_url: AMQP_URL, reuse_connection: true
+
+      session = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
+      refute session.automatically_recover?
+      refute session.recover_from_connection_close?
+      refute_kind_of Thread, session.instance_variable_get(:@session_error_handler)
+      assert_empty session.instance_variable_get(:@session_error_handler).all
+    end
+  ensure
+    HireFire::Macro::Bunny.release
+  end
+
+  def test_a_dropped_connection_raises_nothing_into_the_thread_that_opened_it
+    log_level, ENV["BUNNY_LOG_LEVEL"] = ENV["BUNNY_LOG_LEVEL"], "fatal"
+    with_connection(queue: :reuse_drop) do |_connection, _channel, queue|
+      proxy_url, drop, stop = start_amqp_proxy
+      outcome = Thread.new do
+        Thread.current.report_on_exception = false
+        HireFire::Macro::Bunny.job_queue_size(queue.name, amqp_url: proxy_url, reuse_connection: true)
+        session = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
+        drop.call
+        wait_for { !session.open? }
+        sleep 0.1
+        :undisturbed
+      end.value
+
+      assert_equal :undisturbed, outcome
+      assert_size 0, queue.name, amqp_url: proxy_url, reuse_connection: true
+    ensure
+      HireFire::Macro::Bunny.release
+      stop&.call
+    end
+  ensure
+    ENV["BUNNY_LOG_LEVEL"] = log_level
     HireFire::Macro::Bunny.release
   end
 
@@ -685,7 +725,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     fake.expects(:start).returns(true)
     ::Bunny.expects(:new).with(
       url,
-      HireFire::Macro::Bunny::SAMPLE_CONNECTION_OPTIONS
+      has_entries(HireFire::Macro::Bunny::SAMPLE_CONNECTION_OPTIONS)
     ).returns(fake)
     result = HireFire::Macro::Bunny.send(:acquire_connection, nil)
     assert_same fake, result
@@ -732,6 +772,43 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       thread.kill
     end
     [url, stopper]
+  end
+
+  def start_amqp_proxy
+    broker = URI(AMQP_URL)
+    server = TCPServer.new("127.0.0.1", 0)
+    sockets = []
+    lock = Mutex.new
+    pump = lambda do |from, to|
+      loop { to.write(from.readpartial(65_536)) }
+    rescue IOError, SystemCallError
+      [from, to].each(&:close)
+    end
+    acceptor = Thread.new do
+      loop do
+        near = server.accept
+        far = TCPSocket.new(broker.host, broker.port || 5672)
+        lock.synchronize { sockets.push(near, far) }
+        Thread.new { pump.call(near, far) }
+        Thread.new { pump.call(far, near) }
+      end
+    rescue IOError, SystemCallError
+      nil
+    end
+    drop = lambda do
+      lock.synchronize { sockets.shift(sockets.size) }.each do |socket|
+        socket.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
+        socket.close
+      rescue IOError, SystemCallError
+        nil
+      end
+    end
+    stop = lambda do
+      drop.call
+      server.close
+      acceptor.kill
+    end
+    ["amqp://#{broker.userinfo}@127.0.0.1:#{server.addr[1]}", drop, stop]
   end
 
   def publish_confirmed(channel, queue)

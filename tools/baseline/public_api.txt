@@ -202,7 +202,7 @@ module HireFire::Macro::Bunny
   #queues_required?()
   #reinit_after_fork()
   #release()
-  SAMPLE_CONNECTION_OPTIONS = {connection_timeout: 5, continuation_timeout: 5000, read_timeout: 5, write_timeout: 5, automatically_recover: false}
+  SAMPLE_CONNECTION_OPTIONS = Hash (154 bytes, sha256 4093cc6cf22c)
 module HireFire::Macro::Delayed
 module HireFire::Macro::Delayed::Job
   .after_sample_job_queues(token = ?) [HireFire::Plan::Hooks]

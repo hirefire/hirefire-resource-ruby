@@ -36,9 +36,13 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
 
   def setup
     super
-    Sidekiq.redis do |connection|
-      connection.call("flushdb")
-      connection.call("script", "flush")
+    [Sidekiq.redis_pool, shard].each do |pool|
+      Sidekiq::Client.via(pool) do
+        Sidekiq.redis do |connection|
+          connection.call("flushdb")
+          connection.call("script", "flush")
+        end
+      end
     end
     @round = Cache.begin_sample!
     ZrangeLog::CALLS.clear
@@ -47,7 +51,35 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
 
   def teardown
     Cache.end_sample!
+    @shard&.shutdown(&:close)
     super
+  end
+
+  def test_each_redis_of_a_round_has_a_walk_of_its_own
+    plant("schedule", queue: "default", age: 300)
+    Sidekiq::Client.via(shard) do
+      plant("schedule", queue: "default", age: 100)
+      plant("schedule", queue: "default", age: 90)
+    end
+
+    assert_equal 1, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
+    assert_in_delta 300, Macro.job_queue_latency(:default, **SCHEDULE), LATENCY_DELTA
+    Sidekiq::Client.via(shard) do
+      assert_equal 2, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
+      assert_in_delta 100, Macro.job_queue_latency(:default, **SCHEDULE), LATENCY_DELTA
+    end
+    assert_equal 1, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
+
+    assert_equal [0, 1, 0, 2], reads("schedule")
+  end
+
+  def test_each_redis_of_a_round_has_running_jobs_of_its_own
+    plant_running(queue: "default")
+    Sidekiq::Client.via(shard) { 2.times { plant_running(queue: "default") } }
+
+    assert_equal 1, Macro.job_queue_working(:default)
+    assert_equal 2, Sidekiq::Client.via(shard) { Macro.job_queue_working(:default) }
+    assert_equal 1, Macro.job_queue_working(:default)
   end
 
   def test_a_second_latency_call_of_a_round_reads_on_from_where_the_first_stopped
@@ -525,5 +557,19 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
 
   def plant_raw(set_name, member, age: nil, at: nil)
     Sidekiq.redis { |connection| connection.call("zadd", set_name, at || Time.now.to_f - age, member) }
+  end
+
+  def plant_running(queue:)
+    jid = SecureRandom.hex(12)
+    payload = Sidekiq.dump_json("queue" => queue, "class" => "SampleWorker", "args" => [], "jid" => jid)
+    work = Sidekiq.dump_json("queue" => queue, "run_at" => Time.now.to_i - 60, "payload" => payload)
+    Sidekiq.redis do |connection|
+      connection.call("sadd", "processes", "process:mock")
+      connection.call("hset", "process:mock:work", jid, work)
+    end
+  end
+
+  def shard
+    @shard ||= Sidekiq::RedisConnection.create(url: ENV.fetch("REDIS_URL").sub(%r{/0\z}, "/1"), size: 1)
   end
 end

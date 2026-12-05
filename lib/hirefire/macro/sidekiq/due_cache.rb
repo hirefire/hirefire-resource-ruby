@@ -13,7 +13,7 @@ module HireFire
         @rounds = 0
         @round = nil
         @caches = {}
-        @working = nil
+        @working = {}
 
         class << self
           def reinit_after_fork
@@ -24,7 +24,7 @@ module HireFire
           def begin_sample!
             @mutex.synchronize do
               @caches = {}
-              @working = nil
+              @working = {}
               @round = (@rounds += 1)
             end
           end
@@ -35,7 +35,7 @@ module HireFire
 
               @round = nil
               @caches = {}
-              @working = nil
+              @working = {}
             end
           end
 
@@ -43,7 +43,7 @@ module HireFire
             @mutex.synchronize do
               next read_working_jobs unless @round
 
-              @working ||= read_working_jobs
+              @working[::Sidekiq.redis_pool] ||= read_working_jobs
             end
           end
 
@@ -68,7 +68,7 @@ module HireFire
 
           def walk(set_name)
             @mutex.synchronize do
-              yield(@round ? (@caches[set_name] ||= new(set_name)) : new(set_name))
+              yield(@round ? (@caches[[::Sidekiq.redis_pool, set_name]] ||= new(set_name)) : new(set_name))
             end
           end
 

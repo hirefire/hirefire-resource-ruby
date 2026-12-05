@@ -19,7 +19,7 @@ class ForkGuardTest < Minitest::Test
       HireFire::ForkGuard.stubs(:active?).returns(active)
 
       assert_equal :done, HireFire::ForkGuard.hold { :done }
-      refute HireFire::ForkGuard::LOCK.locked?
+      refute lock.locked?
     end
   end
 
@@ -27,14 +27,14 @@ class ForkGuardTest < Minitest::Test
     HireFire::ForkGuard.stubs(:active?).returns(true)
 
     assert_raises(RuntimeError) { HireFire::ForkGuard.hold { raise "boom" } }
-    refute HireFire::ForkGuard::LOCK.locked?
+    refute lock.locked?
   end
 
   def test_a_hold_inside_a_hold_of_the_same_thread_goes_on_without_the_lock
     HireFire::ForkGuard.stubs(:active?).returns(true)
 
     assert_equal :inner, HireFire::ForkGuard.hold { HireFire::ForkGuard.hold { :inner } }
-    refute HireFire::ForkGuard::LOCK.locked?
+    refute lock.locked?
   end
 
   def test_a_thread_error_of_the_block_is_raised_and_the_block_runs_once
@@ -48,7 +48,7 @@ class ForkGuardTest < Minitest::Test
       end
     end
     assert_equal 1, runs
-    refute HireFire::ForkGuard::LOCK.locked?
+    refute lock.locked?
   end
 
   def test_a_timeout_while_waiting_for_the_lock_leaves_it_with_its_holder
@@ -66,14 +66,14 @@ class ForkGuardTest < Minitest::Test
     assert_raises(Timeout::Error) { Timeout.timeout(0.1) { HireFire::ForkGuard.hold { flunk "ran without the lock" } } }
     release << true
     holder.join(5)
-    refute HireFire::ForkGuard::LOCK.locked?
+    refute lock.locked?
   end
 
   def test_a_timeout_inside_the_block_lets_go_of_the_lock
     HireFire::ForkGuard.stubs(:active?).returns(true)
 
     assert_raises(Timeout::Error) { Timeout.timeout(0.1) { HireFire::ForkGuard.hold { sleep 1 } } }
-    refute HireFire::ForkGuard::LOCK.locked?
+    refute lock.locked?
   end
 
   def test_a_fork_waits_while_the_client_opens_its_connection
@@ -119,7 +119,7 @@ class ForkGuardTest < Minitest::Test
   def test_a_hold_in_a_signal_handler_goes_on_without_the_lock
     HireFire::ForkGuard.stubs(:active?).returns(true)
     held = nil
-    previous = Signal.trap("USR2") { held = HireFire::ForkGuard.hold { HireFire::ForkGuard::LOCK.owned? } }
+    previous = Signal.trap("USR2") { held = HireFire::ForkGuard.hold { lock.owned? } }
 
     Process.kill("USR2", Process.pid)
     Timeout.timeout(5) { sleep 0.01 while held.nil? }
@@ -130,6 +130,10 @@ class ForkGuardTest < Minitest::Test
   end
 
   private
+
+  def lock
+    HireFire::ForkGuard.const_get(:LOCK)
+  end
 
   def fork_while_the_client_connects
     WebMock.disable_net_connect!(allow_localhost: true, net_http_connect_on_start: true)

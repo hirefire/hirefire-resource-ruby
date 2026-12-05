@@ -129,6 +129,11 @@ class HireFire::Errors::MissingQueueError < StandardError
 class HireFire::Errors::MissingSamplerError < StandardError
 class HireFire::Errors::RequestError < StandardError
 class HireFire::Errors::SampleIncompleteError < StandardError
+module HireFire::ForkGuard
+  .active?() [HireFire::ForkGuard]
+  .hold() [HireFire::ForkGuard]
+  #active?()
+  #hold()
 module HireFire::Identity
   .explicit() [HireFire::Identity]
   .heroku_conflict?() [HireFire::Identity]

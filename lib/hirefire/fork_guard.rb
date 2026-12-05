@@ -17,6 +17,7 @@ module HireFire
 
     ACTIVE = Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.4")
     LOCK = Thread::Mutex.new
+    private_constant :ACTIVE, :LOCK
 
     def active?
       ACTIVE

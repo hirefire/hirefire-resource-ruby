@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Request queue time is sampled automatically from HTTP traffic. `config.dyno(:web)` is not required.
 - Breaking: Metrics go to `data.hirefire.io` over HTTPS, from every process that collects them, web and worker alike. 1.x sent request queue time to `logdrain.hirefire.io` and answered a poll for job metrics. An app that limits outbound traffic has to allow the new host.
 - A `config.dyno` block runs on a thread of the library, in one process of the app at a time, which can be a worker. 1.x called it in the web process while it answered the poll.
-- Breaking: A `config.dyno` block has to return a non-negative number. Any other result, such as `nil` or a numeric string, is logged and no sample is sent. 1.x put the result into its response without a check, and HireFire read a numeric string as its number.
+- Breaking: A `config.dyno` block has to return a non-negative number, or a string that holds one in plain decimal digits, such as `"5"` or `"1.5"`, which is sent as that number. Any other result, such as `nil`, `"-1"`, or `"5 jobs"`, is logged and no sample is sent. 1.x put the result into its response without a check, and HireFire read a string as the number at its start.
 - Breaking: Good Job `job_queue_size` now includes running jobs. 1.x counted waiting jobs only. Pass `skip_working: true` to count waiting jobs only.
 - Breaking: Job queue latency for Delayed Job, Que, and Queue Classic measures waiting jobs only, as it does for Sidekiq. 1.x also measured jobs that were already running.
 - Solid Queue size and latency no longer include a blocked job whose concurrency limit has expired. 1.x counted it as waiting.

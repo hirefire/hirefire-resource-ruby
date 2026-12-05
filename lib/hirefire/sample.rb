@@ -4,15 +4,19 @@ module HireFire
   module Sample
     extend self
 
-    def valid?(value)
-      return false unless value.is_a?(Numeric) && value.real?
+    TEXT = /\A[ \t\r\n]*([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*\z/
 
+    def valid?(value)
       number = coerce(value)
-      number.finite? && number >= 0
+      !number.nil? && number.finite? && number >= 0
     end
 
     def coerce(value)
-      value.is_a?(Integer) ? value : value.to_f
+      case value
+      when Integer then value
+      when String then parse(value)
+      when Numeric then value.to_f if value.real?
+      end
     end
 
     def format(value)
@@ -22,6 +26,13 @@ module HireFire
       "#{text}(#{Log.quote(preview)})"
     rescue
       value.class.name
+    end
+
+    private
+
+    def parse(text)
+      digits = text.b[TEXT, 1] or return
+      digits.include?(".") ? Float(digits) : Integer(digits, 10)
     end
   end
 end

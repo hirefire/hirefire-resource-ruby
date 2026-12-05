@@ -78,6 +78,48 @@ class HireFire::SamplerTest < Minitest::Test
     assert_equal [5, 2.5, 3.0], %w[whole fraction rational].map { |name| data[name]["jql"].values.first }
   end
 
+  def test_a_string_that_is_a_plain_decimal_number_is_recorded_as_that_number
+    texts = {"zero" => "0", "count" => " 42\n", "padded" => "007", "seconds" => "1.123", "whole" => "5.0"}
+    texts.each { |name, text| HireFire.configuration.dyno(name) { text } }
+
+    sample_plan(*texts.keys.map { |name| local(name) })
+
+    data = buffer.flush
+    assert_equal [0, 42, 7, 1.123, 5.0], texts.keys.map { |name| data[name]["jql"].values.first }
+    assert_equal [Integer, Integer, Integer, Float, Float], texts.keys.map { |name| data[name]["jql"].values.first.class }
+    assert_empty @log.string
+  end
+
+  def test_a_string_that_is_not_a_plain_decimal_number_is_dropped_and_named_in_the_log
+    texts = ["", " ", "-1", "+5", ".5", "5.", "1e3", "0x10", "1_000", "NaN", "Infinity", "5 jobs", "1 2", "\u0663", "1#{"0" * 400}.5"]
+    values = texts.each
+    HireFire.configuration.dyno(:worker) { values.next }
+
+    texts.size.times { sample_plan(local("worker")) }
+
+    assert_empty buffer.flush
+    assert_equal texts.size, @log.string.scan('The sampler for "worker" returned String(').size
+    assert_includes @log.string, 'returned String("1e3"), expected a non-negative number. Sample dropped.'
+  end
+
+  def test_a_string_with_bytes_that_are_no_text_is_dropped
+    values = [(+"\xFF5").force_encoding(Encoding::UTF_8), "5".encode(Encoding::UTF_16LE)].each
+    HireFire.configuration.dyno(:worker) { values.next }
+
+    2.times { sample_plan(local("worker")) }
+
+    assert_empty buffer.flush
+    assert_equal 2, @log.string.scan("Sample dropped.").size
+  end
+
+  def test_a_plan_sampler_that_returns_a_numeric_string_is_recorded_as_that_number
+    adapter = plan_adapter(job_queue_size: "12")
+
+    with_plan_adapters("sidekiq" => adapter) { sample_plan(planned("worker")) }
+
+    assert_equal [12], buffer.flush["worker"]["jqs"].values
+  end
+
   def test_a_long_rejected_value_is_cut_at_64_bytes_in_the_log
     values = ["a" * 64, "x" + "b" * 64].each
     HireFire.configuration.dyno(:worker) { values.next }
@@ -128,14 +170,14 @@ class HireFire::SamplerTest < Minitest::Test
   end
 
   def test_a_value_that_is_not_a_number_from_zero_up_is_dropped_and_named_in_the_log
-    values = ["10", nil, -1, Float::INFINITY, Float::NAN, true].each
+    values = ["10 jobs", nil, -1, Float::INFINITY, Float::NAN, true].each
     HireFire.configuration.dyno(:worker) { values.next }
 
     6.times { sample_plan(local("worker")) }
 
     assert_empty buffer.flush
     assert_equal 6, @log.string.scan('The sampler for "worker" returned').size
-    assert_includes @log.string, 'returned String("10"), expected a non-negative number. Sample dropped.'
+    assert_includes @log.string, 'returned String("10 jobs"), expected a non-negative number. Sample dropped.'
     assert_includes @log.string, 'Integer("-1")'
     assert_includes @log.string, 'returned NilClass("nil"), expected a non-negative number. Sample dropped.'
   end

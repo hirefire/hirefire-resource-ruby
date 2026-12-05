@@ -479,6 +479,7 @@ module HireFire::Sample
   #coerce(value)
   #format(value)
   #valid?(value)
+  TEXT = /\A[ \t\r\n]*([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*\z/
 class HireFire::Sampler
   #can_sample?(plan)
   #round(plan, live)

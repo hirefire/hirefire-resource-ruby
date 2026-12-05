@@ -100,7 +100,8 @@ module HireFire
           queues.sum do |name|
             channel ||= connection.create_channel
             channel.queue(name, passive: true).message_count
-          rescue ::Bunny::NotFound
+          rescue ::Bunny::NotFound => error
+            raise unless missing_queue?(error)
             warn_missing_queue_once(name)
             channel = nil
             0
@@ -115,6 +116,10 @@ module HireFire
       end
 
       private
+
+      def missing_queue?(error)
+        error.message.include?("no queue ")
+      end
 
       def warn_missing_queue_once(name)
         HireFire.configuration.once.log(:warn, :missing_queue, name) do

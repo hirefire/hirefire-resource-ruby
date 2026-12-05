@@ -120,7 +120,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     second = mock("second-channel")
     existing = mock("queue")
     existing.stubs(:message_count).returns(3)
-    first.expects(:queue).with("missing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND", first, nil))
+    first.expects(:queue).with("missing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND - no queue 'missing' in vhost '/'", first, nil))
     first.expects(:close).never
     second.expects(:queue).with("default", passive: true).returns(existing)
     second.expects(:close).once
@@ -131,12 +131,27 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     assert_equal 3, HireFire::Macro::Bunny.job_queue_size(:missing, :default, connection: connection)
   end
 
+  def test_a_404_for_a_queue_that_exists_fails_the_sample
+    log = StringIO.new
+    HireFire.configuration.logger = Logger.new(log)
+    channel = mock("channel")
+    down = "NOT_FOUND - home node 'rabbit@b' of durable queue 'default' in vhost '/' is down or inaccessible"
+    channel.expects(:queue).with("default", passive: true).raises(::Bunny::NotFound.new(down, channel, nil))
+    channel.stubs(:close)
+    connection = mock("connection")
+    connection.expects(:create_channel).once.returns(channel)
+
+    error = assert_raises(::Bunny::NotFound) { HireFire::Macro::Bunny.job_queue_size(:default, connection: connection) }
+    assert_equal down, error.message
+    refute_includes log.string, "does not exist"
+  end
+
   def test_missing_queue_as_the_last_queue_opens_no_second_channel
     channel = mock("channel")
     existing = mock("queue")
     existing.stubs(:message_count).returns(3)
     channel.expects(:queue).with("default", passive: true).returns(existing)
-    channel.expects(:queue).with("missing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND", channel, nil))
+    channel.expects(:queue).with("missing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND - no queue 'missing' in vhost '/'", channel, nil))
     channel.expects(:close).never
     connection = mock("connection")
     connection.expects(:create_channel).once.returns(channel)
@@ -148,7 +163,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     log = StringIO.new
     HireFire.configuration.logger = Logger.new(log)
     channel = mock("channel")
-    channel.expects(:queue).with("mis\u{85}sing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND", channel, nil))
+    channel.expects(:queue).with("mis\u{85}sing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND - no queue 'mis\u{85}sing' in vhost '/'", channel, nil))
     channel.expects(:close).never
     connection = mock("connection")
     connection.expects(:create_channel).once.returns(channel)

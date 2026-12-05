@@ -169,7 +169,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     %w[100000000000 100000000000000 100000000000000000].each do |value|
       @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => value))
 
-      assert_empty HireFire.configuration.buffer.flush, "expected #{value} to read as a time long past"
+      assert_equal [{sum: 60000.0, count: 1}], HireFire.configuration.buffer.flush.dig("web", "rqt").values, "expected #{value} to read as a time long past"
     end
   end
 
@@ -306,7 +306,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     end
   end
 
-  def test_drops_an_over_the_limit_nanosecond_start
+  def test_counts_an_over_the_limit_nanosecond_start_as_the_limit
     ENV["DYNO"] = "web.1"
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
     HireFire::Dispatcher.any_instance.stubs(:start)
@@ -319,7 +319,7 @@ class HireFire::MiddlewareTest < Minitest::Test
       request = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1699999000000000000")
       @middleware.call(request)
 
-      assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
+      assert_equal({1_700_000_000 => {sum: 60000.0, count: 1}}, HireFire.configuration.buffer.flush.dig("web", "rqt"))
     end
   end
 
@@ -390,7 +390,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     end
   end
 
-  def test_cap_boundary_keeps_exactly_the_limit_and_drops_one_over
+  def test_cap_boundary_keeps_exactly_the_limit_and_counts_one_over_as_the_limit
     ENV["DYNO"] = "web.1"
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
     HireFire::Dispatcher.any_instance.stubs(:start)
@@ -406,7 +406,7 @@ class HireFire::MiddlewareTest < Minitest::Test
 
       request = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1699999939999")
       @middleware.call(request)
-      assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
+      assert_equal({1_700_000_000 => {sum: 60000.0, count: 1}}, HireFire.configuration.buffer.flush.dig("web", "rqt"))
     end
   end
 

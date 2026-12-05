@@ -61,8 +61,7 @@ module HireFire
         value / 1_000_000
       end
 
-      request_queue_time = [(Time.now.to_f * 1000).to_i - milliseconds.round, 0].max
-      request_queue_time if request_queue_time <= REQUEST_QUEUE_TIME_LIMIT
+      ((Time.now.to_f * 1000).to_i - milliseconds.round).clamp(0, REQUEST_QUEUE_TIME_LIMIT)
     end
   end
 end

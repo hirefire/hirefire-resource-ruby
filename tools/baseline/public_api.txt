@@ -416,7 +416,6 @@ module HireFire::Macro::SolidQueue
   #plan_options(strategy, options)
   #reinit_after_fork()
   PLAN_OPTION_SCHEMA = {"jqs" => {"skip_working" => :boolean}}
-  REGISTERED_QUEUE_TTL = 60.0
 module HireFire::Macro::Utility
 class HireFire::Middleware
   #call(env)

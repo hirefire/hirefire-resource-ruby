@@ -41,8 +41,7 @@ class HireFire::ConstantsTest < Minitest::Test
         "Strategy names" => %w[rqt jql jqs cpu wrk],
         "Macro::Bunny::SAMPLE_CONNECTION_OPTIONS" => {connection_timeout: 5, continuation_timeout: 5_000, read_timeout: 5, write_timeout: 5, automatically_recover: false, recover_from_connection_close: false},
         "Macro::Resque budgets" => [1_000, 50_000, 2.0],
-        "Macro::Sidekiq budgets" => [1_000, 50_000, 2.0, 20_000, 10_000],
-        "Macro::SolidQueue::REGISTERED_QUEUE_TTL" => 60.0
+        "Macro::Sidekiq budgets" => [1_000, 50_000, 2.0, 20_000, 10_000]
       },
       {
         "Buffer::SAMPLE_COUNT_LIMIT" => HireFire::Buffer::SAMPLE_COUNT_LIMIT,
@@ -77,8 +76,7 @@ class HireFire::ConstantsTest < Minitest::Test
         "Strategy names" => [HireFire::Strategy::RQT, HireFire::Strategy::JQL, HireFire::Strategy::JQS, HireFire::Strategy::CPU, HireFire::Strategy::WRK],
         "Macro::Bunny::SAMPLE_CONNECTION_OPTIONS" => HireFire::Macro::Bunny::SAMPLE_CONNECTION_OPTIONS,
         "Macro::Resque budgets" => [HireFire::Macro::Resque::WALK_BATCH, HireFire::Macro::Resque::WALK_JOB_BUDGET, HireFire::Macro::Resque::WALK_TIME_BUDGET],
-        "Macro::Sidekiq budgets" => [due_cache::BATCH, due_cache::WALK_MEMBER_BUDGET, due_cache::WALK_TIME_BUDGET, due_cache::WORKING_MEMBER_BUDGET, HireFire::Macro::Sidekiq::JobQueueSize::SERVER_WALK_MEMBER_BUDGET],
-        "Macro::SolidQueue::REGISTERED_QUEUE_TTL" => HireFire::Macro::SolidQueue::REGISTERED_QUEUE_TTL
+        "Macro::Sidekiq budgets" => [due_cache::BATCH, due_cache::WALK_MEMBER_BUDGET, due_cache::WALK_TIME_BUDGET, due_cache::WORKING_MEMBER_BUDGET, HireFire::Macro::Sidekiq::JobQueueSize::SERVER_WALK_MEMBER_BUDGET]
       }
     )
   end

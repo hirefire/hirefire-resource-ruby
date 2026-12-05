@@ -46,7 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sidekiq `job_queue_latency` returns a Float. 1.x truncated live-queue latency to an Integer.
 - Sidekiq `job_queue_size` without queue names ignores `max_scheduled` and counts every scheduled job that is due, unless `server: true` is set. 1.x applied the cap to that count as well.
 - A blank queue name is ignored, and a call whose names are all blank measures every queue. 1.x looked for a queue with an empty name. Bunny needs a queue name and raises `HireFire::Errors::MissingQueueError` for such a call.
-- Breaking: Solid Queue reads its queue names at most once every 60 seconds for a sample without queue names or with a wildcard, where 1.x read them for every sample. The names are those of the job rows in the database, so the first job of a queue that had no row at the last read counts up to 60 seconds later. A queue that is named in full is not affected.
+- Solid Queue counts a sample without queue names, or with a wildcard, straight from the jobs that wait and run, and matches a wildcard in the database. 1.x read the names of all queues from the job rows first, for every such sample.
 - On Rails, HireFire uses `Rails.logger` when `config.logger` is not set.
 - Official Rails support is 7+, Sinatra support is 3+, and Hanami support is 2+. 1.x named no versions.
 - Process names may be any non-empty string up to 128 bytes. The 1.x letter-start charset and 63-character cap are gone. An invalid name raises `ArgumentError` (1.x raised `HireFire::Worker::InvalidDynoNameError`).

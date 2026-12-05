@@ -76,46 +76,56 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
   end
 
-  def test_the_queue_names_are_read_again_after_sixty_seconds_and_not_before
+  def test_the_first_job_of_a_queue_without_rows_is_counted_at_once
     BasicJob.perform_later
-    HireFire::Clock.stubs(:monotonic).returns(1_000.0)
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
-    BasicJob.set(queue: :mailer).perform_later
-
-    HireFire::Clock.stubs(:monotonic).returns(1_059.9)
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
     assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:"mail*")
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
 
-    HireFire::Clock.stubs(:monotonic).returns(1_060.0)
+    BasicJob.set(queue: :mailer).perform_later
+    BasicJob.set(queue: :mailer, wait: 1.minute).perform_later
+    insert_claimed_job(BasicJob, queue: :reports)
+
+    assert_equal 3, HireFire::Macro::SolidQueue.job_queue_size
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"rep*")
+  end
+
+  def test_a_sample_reads_no_queue_names_from_the_jobs
+    BasicJob.perform_later
+    insert_claimed_job(BasicJob, queue: :mailer)
+    ::SolidQueue::Queue.expects(:all).never
+    statements = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      statements << payload[:sql] if payload[:sql].include?("DISTINCT")
+    end
+
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail*")
-    assert_equal 60.0, HireFire::Macro::SolidQueue::REGISTERED_QUEUE_TTL
+    assert_operator HireFire::Macro::SolidQueue.job_queue_latency, :>=, 0
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mail*")
+    assert_empty statements
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
   end
 
-  def test_a_read_of_the_queue_names_that_fails_is_not_remembered
-    BasicJob.perform_later
-    HireFire::Clock.stubs(:monotonic).returns(1_000.0)
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
-    BasicJob.set(queue: :mailer).perform_later
+  def test_a_wildcard_matches_the_characters_of_its_prefix_as_they_are
+    BasicJob.set(queue: :mail_x).perform_later
+    BasicJob.set(queue: :mailXx).perform_later
+    BasicJob.set(queue: :"mail%x").perform_later
+    BasicJob.set(queue: :"mail!x").perform_later
+    BasicJob.set(queue: :Mail_y).perform_later
+    BasicJob.set(queue: :émail).perform_later
+    insert_claimed_job(BasicJob, queue: :mailXy)
 
-    HireFire::Clock.stubs(:monotonic).returns(1_060.0)
-    ::SolidQueue::Queue.stubs(:all).raises(ActiveRecord::StatementInvalid, "statement timeout")
-    assert_raises(ActiveRecord::StatementInvalid) { HireFire::Macro::SolidQueue.job_queue_size }
-
-    ::SolidQueue::Queue.unstub(:all)
-    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
-  end
-
-  def test_a_fork_reset_reads_the_queue_names_again
-    BasicJob.perform_later
-    HireFire::Clock.stubs(:monotonic).returns(1_000.0)
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
-    BasicJob.set(queue: :mailer).perform_later
-
-    HireFire::Macro::SolidQueue.reinit_after_fork
-
-    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail_*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail%*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail!*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"émai*")
+    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:"Mail_x*")
+    assert_equal 7, HireFire::Macro::SolidQueue.job_queue_size(:*)
+    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_working(:"mail_*")
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mailX*")
   end
 
   def test_a_fork_reset_ends_the_round_the_child_inherited

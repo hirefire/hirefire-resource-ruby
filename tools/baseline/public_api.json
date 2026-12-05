@@ -451,8 +451,7 @@
     "#library_loaded?()",
     "#plan_options(strategy, options)",
     "#reinit_after_fork()",
-    "PLAN_OPTION_SCHEMA = {\"jqs\" => {\"skip_working\" => :boolean}}",
-    "REGISTERED_QUEUE_TTL = 60.0"
+    "PLAN_OPTION_SCHEMA = {\"jqs\" => {\"skip_working\" => :boolean}}"
   ],
   "HireFire::Macro::Utility": [],
   "HireFire::Middleware": [

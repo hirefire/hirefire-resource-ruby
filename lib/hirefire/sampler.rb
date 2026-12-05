@@ -58,6 +58,12 @@ module HireFire
             "local configuration. The UI adapter is used instead."
         end
       end
+      source = entry.source
+      if source
+        @once.log(:info, :plan_source, [entry.adapter, source]) do
+          "[HireFire] Plan samples for #{Log.quote(entry.adapter)} read #{source}."
+        end
+      end
       if entry.truncated?
         @once.log(:error, :queues_truncated, entry.name) do
           "[HireFire] Plan queue list for #{Log.quote(entry.name)} truncated to #{Plan::MAX_QUEUES} names."

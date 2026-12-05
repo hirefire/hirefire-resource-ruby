@@ -68,6 +68,10 @@ module HireFire
         options
       end
 
+      def plan_source(amqp_url: nil, **)
+        Log.address(resolve_amqp_url(amqp_url))
+      end
+
       def reinit_after_fork
         @connection_mutex = Mutex.new
         @reused_connection = nil

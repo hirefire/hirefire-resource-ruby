@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `HireFire::Macro::Bunny.job_queue_size` accepts `connection:` and `reuse_connection:`.
 - Delayed Job `job_queue_size` and `job_queue_latency` take `min_priority` and `max_priority`, to count or measure one priority band.
 - `HIREFIRE_BUNNY_URL` and `HIREFIRE_AMQP_URL` set the AMQP URL for the Bunny samples of a worker library that is set up in the HireFire UI. A `job_queue_size` call in the app does not read them.
+- The Bunny samples of a worker library that is set up in the HireFire UI log once, at info, which RabbitMQ they read: `[HireFire] Plan samples for "bunny" read amqps://***@host/vhost.`, without the credentials, query, or fragment of the address.
 - `job_queue_size` accepts `skip_working: true` to count waiting jobs only, for Solid Queue, Delayed Job, Que, Queue Classic, Good Job, and Resque. 1.x had the option for Sidekiq only.
 
 ### Changed

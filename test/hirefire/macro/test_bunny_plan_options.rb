@@ -3,6 +3,8 @@
 require "test_helper"
 
 class HireFire::Macro::BunnyPlanOptionsTest < Minitest::Test
+  FALLBACKS = %w[AMQP_URL RABBITMQ_URL RABBITMQ_BIGWIG_URL CLOUDAMQP_URL].freeze
+
   def teardown
     super
     ENV.delete("HIREFIRE_BUNNY_URL")
@@ -40,5 +42,23 @@ class HireFire::Macro::BunnyPlanOptionsTest < Minitest::Test
     ENV["HIREFIRE_BUNNY_URL"] = ""
     ENV["HIREFIRE_AMQP_URL"] = "   "
     assert_equal({reuse_connection: true}, HireFire::Macro::Bunny.plan_connection_options)
+  end
+
+  def test_plan_source_names_the_broker_of_a_plan_sample_without_its_credentials
+    ENV["HIREFIRE_BUNNY_URL"] = "amqps://user:secret@bunny.example/vhost?heartbeat=10#x"
+    options = HireFire::Macro::Bunny.plan_options("jqs", {}).merge(HireFire::Macro::Bunny.plan_connection_options)
+
+    assert_equal "amqps://***@bunny.example/vhost", HireFire::Macro::Bunny.plan_source(**options)
+  end
+
+  def test_plan_source_names_the_fallback_that_a_sample_reads
+    saved = FALLBACKS.to_h { |key| [key, ENV.delete(key)] }
+    ENV["CLOUDAMQP_URL"] = "amqps://user:secret@cloud.example/vhost"
+
+    assert_equal "amqps://***@cloud.example/vhost", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
+    ENV.delete("CLOUDAMQP_URL")
+    assert_equal "amqp://***@localhost:5672", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
+  ensure
+    saved.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
   end
 end

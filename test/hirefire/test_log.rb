@@ -68,6 +68,18 @@ class HireFire::LogTest < Minitest::Test
     assert_includes text, "redis://***@127.0.0.1:6379/0"
   end
 
+  def test_address_hides_credentials_and_drops_the_query_and_fragment
+    {
+      "amqps://user:secret@rabbit.example/vhost" => "amqps://***@rabbit.example/vhost",
+      "redis://:secret@host/0?password=other#x" => "redis://***@host/0",
+      "redis://:pa?ss#wo@host/0" => "redis://***@host/0",
+      "postgres://db.example/app?password=secret" => "postgres://db.example/app",
+      "redis://host\n:6379" => 'redis://host\n:6379'
+    }.each do |url, expected|
+      assert_equal expected, HireFire::Log.address(url)
+    end
+  end
+
   def test_format_error_hides_a_password_that_holds_a_slash_or_an_at_sign
     {
       "redis://:p/ss@host" => "redis://***@host",

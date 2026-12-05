@@ -13,6 +13,10 @@ module HireFire
         {}
       end
 
+      def plan_source(**options)
+        nil
+      end
+
       def library_loaded?
         false
       end

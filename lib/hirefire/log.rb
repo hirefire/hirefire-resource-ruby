@@ -28,6 +28,10 @@ module HireFire
       !value.nil? && !%w[0 false no].include?(value.downcase)
     end
 
+    def address(url)
+      clean(url.to_s)[/\A[^?#]*/]
+    end
+
     def safe(logger, level, message)
       logger.public_send(level, message) if logger.respond_to?(level)
     rescue

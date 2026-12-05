@@ -1248,6 +1248,57 @@ class HireFire::DispatcherTest < Minitest::Test
     HireFire::Plan.const_set(:ADAPTERS, original)
   end
 
+  def test_a_plan_sample_names_its_source_once_per_adapter_and_source
+    sources = ["amqp://***@one.example", "amqp://***@one.example", "amqp://***@two.example"]
+    mod = Module.new
+    mod.extend(HireFire::Plan::Hooks)
+    mod.define_singleton_method(:library_loaded?) { true }
+    mod.define_singleton_method(:job_queue_size) { |*_queues, **_options| 1 }
+    mod.define_singleton_method(:plan_source) { |**_options| sources.shift }
+
+    original = HireFire::Plan::ADAPTERS
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, original.merge("bunny" => mod))
+
+    stub_lease(granted: true, job_queues: %w[worker mailer reports].map do |name|
+      {"name" => name, "strategy" => "jqs", "adapter" => "bunny", "queues" => [name], "options" => {}}
+    end)
+
+    HireFire.configuration.dispatcher
+    job_queue_pass
+
+    assert_equal [
+      %([HireFire] Plan samples for "bunny" read amqp://***@one.example.),
+      %([HireFire] Plan samples for "bunny" read amqp://***@two.example.)
+    ], log.string.scan(/\[HireFire\] Plan samples for .*/)
+  ensure
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, original)
+  end
+
+  def test_a_plan_adapter_without_a_source_logs_none
+    mod = Module.new
+    mod.extend(HireFire::Plan::Hooks)
+    mod.define_singleton_method(:library_loaded?) { true }
+    mod.define_singleton_method(:job_queue_size) { |*_queues, **_options| 1 }
+
+    original = HireFire::Plan::ADAPTERS
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, original.merge("sidekiq" => mod))
+
+    stub_lease(granted: true, job_queues: [
+      {"name" => "worker", "strategy" => "jqs", "adapter" => "sidekiq", "queues" => [], "options" => {}}
+    ])
+
+    HireFire.configuration.dispatcher
+    job_queue_pass
+
+    refute_includes log.string, "Plan samples for"
+  ensure
+    HireFire::Plan.send(:remove_const, :ADAPTERS)
+    HireFire::Plan.const_set(:ADAPTERS, original)
+  end
+
   def test_strategy_only_unknown_strategy_skips_and_logs
     stub_lease(granted: true, job_queues: [
       {"name" => "worker", "strategy" => "rpm", "adapter" => nil, "queues" => [], "options" => {}}

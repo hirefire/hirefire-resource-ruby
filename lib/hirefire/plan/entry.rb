@@ -54,6 +54,10 @@ module HireFire
         valid_queues.first(MAX_QUEUES)
       end
 
+      def source
+        @macro.plan_source(**options)
+      end
+
       def truncated?
         valid_queues.size > MAX_QUEUES
       end

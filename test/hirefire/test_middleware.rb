@@ -181,6 +181,57 @@ class HireFire::MiddlewareTest < Minitest::Test
     assert_equal true, env["hirefire.measured"]
   end
 
+  def test_a_request_holds_its_slot_while_the_app_runs_it
+    open_untils = []
+    app = proc do |_|
+      open_untils << HireFire.configuration.requests.open_until
+      [200, {}, ["ok"]]
+    end
+
+    Timecop.freeze(Time.at(1000)) { HireFire::Middleware.new(app).call(single_threaded_env) }
+
+    assert_equal [1000], open_untils
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_request_whose_app_raises_frees_its_slot
+    app = proc { |_| raise ArgumentError, "boom" }
+
+    assert_raises(ArgumentError) { HireFire::Middleware.new(app).call(single_threaded_env) }
+
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_request_that_passes_two_instances_holds_one_slot
+    open_untils = []
+    app = proc do |_|
+      open_untils << HireFire.configuration.requests.open_until
+      [200, {}, ["ok"]]
+    end
+
+    Timecop.freeze(Time.at(1000)) do
+      HireFire::Middleware.new(HireFire::Middleware.new(app)).call(single_threaded_env)
+    end
+
+    assert_equal [1000], open_untils
+  end
+
+  def test_a_request_of_a_threaded_server_of_unknown_size_never_holds_its_process
+    open_untils = []
+    app = proc do |_|
+      open_untils << HireFire.configuration.requests.open_until
+      [200, {}, ["ok"]]
+    end
+
+    HireFire::Middleware.new(app).call(Rack::MockRequest.env_for("/", "rack.multithread" => true))
+
+    assert_equal [nil], open_untils
+  end
+
+  def single_threaded_env
+    Rack::MockRequest.env_for("/", "rack.multithread" => false)
+  end
+
   def test_does_not_start_dispatcher_without_token
     HireFire.configure do |config|
       config.dyno(:web)

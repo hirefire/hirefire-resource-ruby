@@ -215,6 +215,23 @@ class HireFire::DispatcherTest < Minitest::Test
     assert_equal({"1001" => [], "1002" => [], "1003" => []}, bodies[1][0].dig("metrics", "rqt"))
   end
 
+  def test_a_web_process_whose_every_slot_is_taken_claims_no_second_after_its_last_start
+    stub_lease
+    bodies = capture_ingest_bodies
+
+    configure_web_only
+    Timecop.freeze(Time.at(1000)) { session.report }
+    Timecop.freeze(Time.at(1001)) { HireFire.configuration.requests.start(1) }
+    Timecop.freeze(Time.at(1004)) { session.report }
+    Timecop.freeze(Time.at(1006)) do
+      HireFire.configuration.requests.finish
+      session.report
+    end
+
+    assert_equal({"1001" => []}, bodies[1][0].dig("metrics", "rqt"))
+    assert_equal %w[1002 1003 1004 1005 1006], bodies[2][0].dig("metrics", "rqt").keys
+  end
+
   def test_backfill_preserves_buffered_samples
     stub_lease
     bodies = capture_ingest_bodies

@@ -5,9 +5,9 @@ require "test_helper"
 class HireFire::Dispatcher::PayloadTest < Minitest::Test
   Payload = HireFire::Dispatcher::Payload
 
-  def build(data, liveness: nil, since: nil, trace: nil, &omitted)
+  def build(data, liveness: nil, since: nil, trace: nil, open_until: nil, &omitted)
     omitted ||= ->(name, strategy) { flunk "#{strategy} of #{name} was left out" }
-    Payload.build(data, liveness: liveness, since: since, trace: trace, &omitted)
+    Payload.build(data, liveness: liveness, since: since, trace: trace, open_until: open_until, &omitted)
   end
 
   def rqt(sum, count)
@@ -64,6 +64,33 @@ class HireFire::Dispatcher::PayloadTest < Minitest::Test
 
       assert_equal (2000 - limit..2000).to_a, seconds
       assert_equal 2000, watermark
+    end
+  end
+
+  def test_liveness_claims_no_second_after_the_last_one_the_process_was_open
+    Timecop.freeze(Time.at(1010)) do
+      entries, watermark = build({"web" => {"rqt" => {1002 => rqt(5.0, 1)}}}, liveness: "web", since: 1000, open_until: 1004)
+
+      assert_equal({"1001" => [], "1002" => [5.0, 1], "1003" => [], "1004" => []}, entries.first.dig("metrics", "rqt"))
+      assert_equal 1004, watermark
+    end
+  end
+
+  def test_liveness_that_claims_nothing_keeps_the_last_second_sent
+    Timecop.freeze(Time.at(1010)) do
+      entries, watermark = build({}, liveness: "web", since: 1004, open_until: 1004)
+
+      assert_equal [], entries
+      assert_equal 1004, watermark
+    end
+  end
+
+  def test_liveness_never_claims_past_the_current_second
+    Timecop.freeze(Time.at(1000)) do
+      entries, watermark = build({}, liveness: "web", since: 998, open_until: 1005)
+
+      assert_equal({"999" => [], "1000" => []}, entries.first.dig("metrics", "rqt"))
+      assert_equal 1000, watermark
     end
   end
 

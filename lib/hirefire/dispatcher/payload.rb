@@ -5,14 +5,14 @@ module HireFire
     module Payload
       extend self
 
-      def build(data, liveness:, since:, trace:, &omitted)
+      def build(data, liveness:, since:, trace:, open_until: nil, &omitted)
         series = {}
         watermark = nil
 
         if liveness
-          claimed = claim(data.dig(liveness, Strategy::RQT) || {}, since)
+          claimed = claim(data.dig(liveness, Strategy::RQT) || {}, since, open_until)
           series[liveness] = {Strategy::RQT => claimed}
-          watermark = claimed.keys.max
+          watermark = claimed.keys.max || since
         end
 
         data.each do |name, strategies|
@@ -43,10 +43,11 @@ module HireFire
 
       private
 
-      def claim(buckets, since)
+      def claim(buckets, since, open_until)
         now = Time.now.to_i
         from = (since ? since + 1 : now).clamp(now - RQT_BACKFILL_LIMIT, now)
-        (from..now).each_with_object(buckets.dup) { |second, claimed| claimed[second] ||= Buffer::EMPTY_BUCKET }
+        upto = open_until ? [open_until, now].min : now
+        (from..upto).each_with_object(buckets.dup) { |second, claimed| claimed[second] ||= Buffer::EMPTY_BUCKET }
       end
 
       def encode(name, strategy, buckets)

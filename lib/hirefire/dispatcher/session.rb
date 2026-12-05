@@ -279,7 +279,8 @@ module HireFire
         liveness = configuration.http_name if configuration.rqt_enabled?
         trace = nil unless @lease.trace?
 
-        Payload.build(data, liveness: liveness, since: @last_rqt_second, trace: trace) do |name, strategy|
+        open_until = configuration.requests.open_until if liveness
+        Payload.build(data, liveness: liveness, since: @last_rqt_second, open_until: open_until, trace: trace) do |name, strategy|
           @once.log(:error, :out_of_range, [name, strategy]) do
             "[HireFire] Omitting #{strategy} seconds of #{Log.quote(name)}: a value is out of range."
           end

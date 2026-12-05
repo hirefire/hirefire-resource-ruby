@@ -10,11 +10,17 @@ module HireFire
     end
 
     def call(env)
-      unless env[MEASURED]
-        env[MEASURED] = true
+      return @app.call(env) if env[MEASURED]
+
+      env[MEASURED] = true
+      requests = HireFire.configuration.requests
+      requests.start(Requests.capacity(env))
+      begin
         process_request_queue_time(env)
+        @app.call(env)
+      ensure
+        requests.finish
       end
-      @app.call(env)
     end
 
     private

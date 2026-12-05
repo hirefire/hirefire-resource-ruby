@@ -10,6 +10,7 @@ module HireFire
       @job_queues = Source::JobQueues.new
       @once = Once.new(self)
       @buffer = nil
+      @requests = nil
       @dispatcher = nil
       @logger = Logger.new($stdout)
       @default_logger = true
@@ -73,6 +74,10 @@ module HireFire
       @dispatcher || @mutex.synchronize { @dispatcher ||= Dispatcher.new(self) }
     end
 
+    def requests
+      @requests || @mutex.synchronize { @requests ||= Requests.new }
+    end
+
     def stop_dispatcher(flush: true)
       @dispatcher&.stop(flush: flush)
     end
@@ -128,6 +133,7 @@ module HireFire
     end
 
     def reset_after_fork
+      @requests&.reinit_after_fork
       @always_on_cpu = nil
       @always_on_http = nil
       @request_source = nil

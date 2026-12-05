@@ -127,7 +127,7 @@ module HireFire
       http.read_timeout = @timeout
       http.write_timeout = @timeout
       http.keep_alive_timeout = 60
-      http.start
+      ForkGuard.hold { http.start }
       @owner_pid = Process.pid
       @http = http
     end

@@ -62,7 +62,7 @@ module HireFire
 
   module ForkHook
     def _fork
-      pid = super
+      pid = ForkGuard.hold { super() }
       if pid == 0
         HireFire.after_fork_in_child
       else
@@ -71,9 +71,9 @@ module HireFire
       pid
     end
 
-    def daemon(*)
+    def daemon(*args)
       running = HireFire.configuration.dispatcher.running?
-      super.tap { HireFire.after_daemon(running) }
+      ForkGuard.hold { super(*args) }.tap { HireFire.after_daemon(running) }
     end
   end
   private_constant :ForkHook

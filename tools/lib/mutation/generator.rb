@@ -5,7 +5,7 @@ require "prism"
 
 module Tools
   module Mutation
-    Mutant = Struct.new(:id, :file, :line, :kind, :start, :stop, :original, :replacement, keyword_init: true) do
+    Mutant = Struct.new(:id, :file, :line, :kind, :start, :stop, :original, :replacement) do
       def apply(source)
         bytes = source.b
         (bytes.byteslice(0, start) + replacement.b + bytes.byteslice(stop..)).force_encoding(Encoding::UTF_8)

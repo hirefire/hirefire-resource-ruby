@@ -10,7 +10,7 @@ module HireFire
     SAMPLE_FREQUENCY_BOUNDS = 1..3600
     MAX_JOB_QUEUES = 256
 
-    GrantBody = Struct.new(:job_queues, :trace, keyword_init: true)
+    GrantBody = Struct.new(:job_queues, :trace)
 
     attr_reader :process_id, :sample_frequency, :job_queues
 

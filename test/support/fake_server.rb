@@ -3,7 +3,7 @@
 require "socket"
 
 class FakeServer
-  Request = Struct.new(:verb, :path, :headers, :body, :at, keyword_init: true) do
+  Request = Struct.new(:verb, :path, :headers, :body, :at) do
     def header(name)
       headers.find { |key, _| key.casecmp?(name) }&.last
     end

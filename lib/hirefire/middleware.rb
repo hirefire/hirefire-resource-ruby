@@ -15,15 +15,26 @@ module HireFire
       env[MEASURED] = true
       requests = HireFire.configuration.requests
       requests.start(Requests.capacity(env))
+      held = false
       begin
         process_request_queue_time(env)
-        @app.call(env)
+        response = @app.call(env)
+        return response unless held_until_closed?(response)
+
+        status, headers, body = response
+        proxied = [status, headers, ::Rack::BodyProxy.new(body) { requests.finish }]
+        held = true
+        proxied
       ensure
-        requests.finish
+        requests.finish unless held
       end
     end
 
     private
+
+    def held_until_closed?(response)
+      defined?(::Rack::BodyProxy) && response.is_a?(Array) && response.size == 3
+    end
 
     def process_request_queue_time(env)
       request_start = present_header(env["HTTP_X_REQUEST_START"]) ||

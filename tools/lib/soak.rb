@@ -141,7 +141,10 @@ module Tools
       while @running
         env = {"HTTP_X_REQUEST_START" => "t=#{Time.now.to_f - 0.015}"}
         started = now
-        guard("middleware") { app.call(env) }
+        guard("middleware") do
+          body = app.call(env)[2]
+          body.close if body.respond_to?(:close)
+        end
         elapsed = now - started
         @lock.synchronize do
           @middleware_calls += 1

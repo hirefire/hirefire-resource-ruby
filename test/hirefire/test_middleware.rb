@@ -49,7 +49,7 @@ class HireFire::MiddlewareTest < Minitest::Test
 
       assert_equal 200, status
       assert_equal({}, headers)
-      assert_equal ["Hello"], body
+      assert_equal ["Hello"], body.enum_for(:each).to_a
       data = HireFire.configuration.buffer.flush
       assert_equal({1_700_000_001 => {sum: 1000.0, count: 1}}, data.dig("web", "rqt"))
     end
@@ -188,10 +188,118 @@ class HireFire::MiddlewareTest < Minitest::Test
       [200, {}, ["ok"]]
     end
 
-    Timecop.freeze(Time.at(1000)) { HireFire::Middleware.new(app).call(single_threaded_env) }
+    _, _, body = Timecop.freeze(Time.at(1000)) { HireFire::Middleware.new(app).call(single_threaded_env) }
+    body.close
 
     assert_equal [1000], open_untils
     assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_request_holds_its_slot_until_the_server_closes_its_body
+    _, _, body = Timecop.freeze(Time.at(1000)) { @middleware.call(single_threaded_env) }
+
+    assert_equal 1000, HireFire.configuration.requests.open_until
+    assert_equal ["Hello"], body.enum_for(:each).to_a
+    assert_equal 1000, HireFire.configuration.requests.open_until
+
+    body.close
+
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_the_body_of_the_app_is_closed_before_its_slot_is_freed
+    open_untils = []
+    inner = ["ok"]
+    inner.define_singleton_method(:close) { open_untils << HireFire.configuration.requests.open_until }
+    app = proc { |_| [200, {}, inner] }
+
+    _, _, body = Timecop.freeze(Time.at(1000)) { HireFire::Middleware.new(app).call(single_threaded_env) }
+    body.close
+
+    assert_equal [1000], open_untils
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_body_closed_twice_frees_one_slot
+    _, _, first = @middleware.call(two_thread_env)
+    @middleware.call(two_thread_env)
+
+    first.close
+    first.close
+
+    open_untils = []
+    app = proc do |_|
+      open_untils << HireFire.configuration.requests.open_until
+      [200, {}, ["ok"]]
+    end
+    Timecop.freeze(Time.at(1000)) { HireFire::Middleware.new(app).call(two_thread_env) }
+
+    assert_equal [1000], open_untils
+  end
+
+  def test_a_body_read_as_an_array_frees_its_slot_when_rack_3_reads_it_and_when_rack_2_closes_it
+    _, _, body = Timecop.freeze(Time.at(1000)) { @middleware.call(single_threaded_env) }
+
+    assert_equal ["Hello"], body.to_ary
+    if Gem::Version.new(Rack.release) < Gem::Version.new("3")
+      assert_equal 1000, HireFire.configuration.requests.open_until
+      body.close
+    end
+
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_streaming_body_is_still_called_by_the_server
+    written = []
+    stream = Object.new
+    stream.define_singleton_method(:write) { |chunk| written << chunk }
+    app = proc { |_| [200, {}, proc { |io| io.write("chunk") }] }
+
+    _, _, body = HireFire::Middleware.new(app).call(single_threaded_env)
+    body.call(stream)
+    body.close
+
+    assert_equal ["chunk"], written
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_body_that_names_a_file_still_names_it
+    file = ["ok"]
+    file.define_singleton_method(:to_path) { "/tmp/file" }
+    app = proc { |_| [200, {}, file] }
+
+    _, _, body = HireFire::Middleware.new(app).call(single_threaded_env)
+
+    assert_equal "/tmp/file", body.to_path
+  end
+
+  def test_a_request_whose_app_throws_frees_its_slot
+    app = proc { |_| throw :halt }
+
+    catch(:halt) { HireFire::Middleware.new(app).call(single_threaded_env) }
+
+    assert_nil HireFire.configuration.requests.open_until
+  end
+
+  def test_a_response_that_is_no_array_of_three_is_passed_on_and_frees_its_slot_at_once
+    [Rack::Response.new(["ok"]), [200, {}]].each do |response|
+      app = proc { |_| response }
+
+      assert_same response, HireFire::Middleware.new(app).call(single_threaded_env)
+      assert_nil HireFire.configuration.requests.open_until
+    end
+  end
+
+  def test_a_request_without_rack_frees_its_slot_when_the_app_returns
+    proxy = ::Rack::BodyProxy
+    ::Rack.send(:remove_const, :BodyProxy)
+
+    response = @middleware.call(single_threaded_env)
+
+    assert_equal [200, {}, ["Hello"]], response
+    assert_nil HireFire.configuration.requests.open_until
+  ensure
+    ::Rack.const_set(:BodyProxy, proxy) unless defined?(::Rack::BodyProxy)
   end
 
   def test_a_request_whose_app_raises_frees_its_slot
@@ -230,6 +338,11 @@ class HireFire::MiddlewareTest < Minitest::Test
 
   def single_threaded_env
     Rack::MockRequest.env_for("/", "rack.multithread" => false)
+  end
+
+  def two_thread_env
+    puma = Struct.new(:options).new({max_threads: 2})
+    Rack::MockRequest.env_for("/", "rack.multithread" => true, "puma.config" => puma)
   end
 
   def test_does_not_start_dispatcher_without_token
@@ -574,7 +687,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     status, _headers, body = @middleware.call(request)
 
     assert_equal 200, status
-    assert_equal ["Hello"], body
+    assert_equal ["Hello"], body.enum_for(:each).to_a
     assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
   end
 
@@ -665,7 +778,7 @@ class HireFire::MiddlewareTest < Minitest::Test
       status, _headers, body = @middleware.call(request)
 
       assert_equal 200, status
-      assert_equal ["Hello"], body
+      assert_equal ["Hello"], body.enum_for(:each).to_a
     end
 
     assert_includes log.string, "Middleware error"
@@ -719,7 +832,7 @@ class HireFire::MiddlewareTest < Minitest::Test
       status, _headers, body = @middleware.call(request)
 
       assert_equal 200, status
-      assert_equal ["Hello"], body
+      assert_equal ["Hello"], body.enum_for(:each).to_a
     end
 
     refute HireFire.configuration.dispatcher.running?
@@ -751,7 +864,7 @@ class HireFire::MiddlewareTest < Minitest::Test
       status, _headers, body = @middleware.call(request)
 
       assert_equal 200, status
-      assert_equal ["Hello"], body
+      assert_equal ["Hello"], body.enum_for(:each).to_a
     end
   end
 

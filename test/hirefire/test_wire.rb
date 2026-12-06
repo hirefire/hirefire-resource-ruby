@@ -446,7 +446,10 @@ class HireFire::WireTest < Minitest::Test
   end
 
   def serve_request(queued_for:)
-    HireFire::Middleware.new(APP).call("HTTP_X_REQUEST_START" => "t=#{Time.now.to_f - queued_for}")
+    status, headers, body = HireFire::Middleware.new(APP).call("HTTP_X_REQUEST_START" => "t=#{Time.now.to_f - queued_for}")
+    [status, headers, body.enum_for(:each).to_a]
+  ensure
+    body&.close
   end
 
   def with_client_timeout(seconds)

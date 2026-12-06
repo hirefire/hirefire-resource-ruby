@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "fileutils"
 require "timeout"
+require "tmpdir"
 
 class HireFireTest < Minitest::Test
   def test_version
@@ -628,6 +630,41 @@ class HireFireTest < Minitest::Test
     HireFire.reset
   end
 
+  def test_a_fork_that_resque_makes_for_a_job_is_no_handover
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+    session = HireFire.configuration.dispatcher.instance_variable_get(:@session)
+
+    status = in_a_job_fork { HireFire.configuration.dispatcher.running? ? "running" : "stopped" }
+
+    assert_equal "stopped", status
+    assert HireFire.configuration.dispatcher.running?
+    assert_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
+    assert Thread.list.none? { |thread| thread.name == "hirefire-handoff" }
+  end
+
+  def test_a_fork_far_below_the_frame_of_resque_is_still_no_handover
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+
+    status = in_a_job_fork(depth: 64) { HireFire.configuration.dispatcher.running? ? "running" : "stopped" }
+
+    assert_equal "stopped", status
+    assert HireFire.configuration.dispatcher.running?
+  end
+
+  def test_a_fork_from_a_file_of_another_name_below_resque_is_still_a_handover
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+
+    status = in_a_job_fork(file: "lib/resque/pool.rb") do
+      HireFire.configuration.dispatcher.running? ? "running" : "stopped"
+    end
+
+    assert_equal "running", status
+    refute HireFire.configuration.dispatcher.running?
+  end
+
   def test_a_web_process_that_forks_a_helper_reports_again_once_the_helper_is_gone
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     boot_web_process
@@ -770,6 +807,34 @@ class HireFireTest < Minitest::Test
       .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "false"})
     HireFire.boot
     assert HireFire.configuration.dispatcher.running?
+  end
+
+  def in_a_job_fork(file: "lib/resque/worker.rb", depth: 0)
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, file)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "HireFireTestForker = ->(forker) { forker.call }\n")
+      load(path)
+      read_io, write_io = IO.pipe
+      child = proc do
+        read_io.close
+        write_io.write(yield)
+      ensure
+        write_io.close
+        exit!(0)
+      end
+      pid = HireFireTestForker.call(-> { fork_below(depth, &child) })
+      write_io.close
+      status = read_io.read
+      Process.wait(pid)
+      status
+    ensure
+      Object.send(:remove_const, :HireFireTestForker) if defined?(HireFireTestForker)
+    end
+  end
+
+  def fork_below(depth, &child)
+    depth.zero? ? fork(&child) : fork_below(depth - 1, &child)
   end
 
   def with_tick(seconds)

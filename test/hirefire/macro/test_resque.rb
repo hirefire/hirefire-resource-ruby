@@ -492,6 +492,27 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     assert_equal macro.job_queue_size(:default, :mailer), macro.queue([:default, ["mailer"]])
   end
 
+  def test_a_job_that_a_worker_of_a_web_process_forks_for_leaves_the_dispatcher_of_the_process_running
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "false"})
+    HireFire.boot
+    session = HireFire.configuration.dispatcher.instance_variable_get(:@session)
+    Resque.enqueue_to(:default, BasicJob)
+    worker = Resque::Worker.new(:default)
+
+    assert worker.work_one_job
+
+    assert_equal 0, Resque.size(:default)
+    assert HireFire.configuration.dispatcher.running?
+    assert_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
+  ensure
+    HireFire.reset
+  end
+
   def self.next_id
     @next_id ||= 0
     @next_id += 1

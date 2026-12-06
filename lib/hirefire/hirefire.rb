@@ -30,7 +30,7 @@ module HireFire
 
   def after_fork_in_child
     @handoffs = @handoff_watch = nil
-    if configuration.prefork_web_handoff?
+    if configuration.prefork_web_handoff? && !forked_for_a_job?
       return unless configuration.token
 
       configuration.dispatcher.start
@@ -43,6 +43,7 @@ module HireFire
 
   def after_fork_in_parent(child)
     return unless configuration.prefork_web_handoff? && configuration.token
+    return if forked_for_a_job?
 
     HANDOFF_LOCK.synchronize do
       configuration.stop_dispatcher(flush: false)
@@ -84,7 +85,14 @@ module HireFire
   CONFIGURATION_LOCK = Mutex.new
   private_constant :CONFIGURATION_LOCK
 
+  JOB_FORKERS = %r{/lib/resque/worker\.rb\z}
+  private_constant :JOB_FORKERS
+
   private
+
+  def forked_for_a_job?
+    caller_locations.any? { |location| JOB_FORKERS.match?(location.absolute_path.to_s) }
+  end
 
   def watch_handoffs
     thread = Thread.new do

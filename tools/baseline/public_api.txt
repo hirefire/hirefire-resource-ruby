@@ -68,6 +68,7 @@ class HireFire::Configuration
   #mark_http_active!()
   #once()
   #prefork_web_handoff?()
+  #requests()
   #reset_after_fork()
   #rqt_enabled?()
   #sample_request_queue_time(value)
@@ -95,10 +96,10 @@ class HireFire::Dispatcher::FailureLog
   PAYLOAD_SIZE_LIMIT = 131072
   PREFORK_WAIT = 1
 module HireFire::Dispatcher::Payload
-  .build(data, liveness:, since:, trace:, &omitted) [HireFire::Dispatcher::Payload]
+  .build(data, liveness:, since:, trace:, open_until: ?, &omitted) [HireFire::Dispatcher::Payload]
   .traced?(entries) [HireFire::Dispatcher::Payload]
   .without_trace(entries) [HireFire::Dispatcher::Payload]
-  #build(data, liveness:, since:, trace:, &omitted)
+  #build(data, liveness:, since:, trace:, open_until: ?, &omitted)
   #traced?(entries)
   #without_trace(entries)
   RQT_BACKFILL_LIMIT = 60
@@ -179,10 +180,12 @@ class HireFire::Lease::GrantBody < Struct
   SAMPLE_FREQUENCY_BOUNDS = 1..3600
   TTL_BOUNDS = 5..3600
 module HireFire::Log
+  .address(url) [HireFire::Log]
   .format_error(error) [HireFire::Log]
   .quote(value) [HireFire::Log]
   .safe(logger, level, message) [HireFire::Log]
   .verbose?() [HireFire::Log]
+  #address(url)
   #format_error(error)
   #quote(value)
   #safe(logger, level, message)
@@ -196,6 +199,7 @@ module HireFire::Macro::Bunny
   .library_loaded?() [HireFire::Macro::Bunny]
   .plan_connection_options() [HireFire::Macro::Bunny]
   .plan_options(strategy, options) [HireFire::Plan::Hooks]
+  .plan_source(amqp_url: ?, ****) [HireFire::Macro::Bunny]
   .queue(*queues) [HireFire::Macro::Deprecated::Bunny]
   .queues_required?() [HireFire::Macro::Bunny]
   .reinit_after_fork() [HireFire::Macro::Bunny]
@@ -204,6 +208,7 @@ module HireFire::Macro::Bunny
   #job_queue_size(*queues, amqp_url: ?, connection: ?, reuse_connection: ?)
   #library_loaded?()
   #plan_connection_options()
+  #plan_source(amqp_url: ?, ****)
   #queues_required?()
   #reinit_after_fork()
   #release()
@@ -218,6 +223,7 @@ module HireFire::Macro::Delayed::Job
   .library_loaded?() [HireFire::Macro::Delayed::Job]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::Delayed::Job]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(*queues) [HireFire::Macro::Deprecated::Delayed::Job]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Plan::Hooks]
@@ -259,6 +265,7 @@ module HireFire::Macro::GoodJob
   .library_loaded?() [HireFire::Macro::GoodJob]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::GoodJob]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(*queues) [HireFire::Macro::Deprecated::GoodJob]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Macro::GoodJob]
@@ -287,6 +294,7 @@ module HireFire::Macro::QC
   .library_loaded?() [HireFire::Macro::QC]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::QC]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(queue = ?) [HireFire::Macro::Deprecated::QC]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Plan::Hooks]
@@ -310,6 +318,7 @@ module HireFire::Macro::Que
   .library_loaded?() [HireFire::Macro::Que]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::Que]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(*queues) [HireFire::Macro::Deprecated::Que]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Plan::Hooks]
@@ -330,6 +339,7 @@ module HireFire::Macro::Resque
   .library_loaded?() [HireFire::Macro::Resque]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::Resque]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(*queues) [HireFire::Macro::Deprecated::Resque]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Plan::Hooks]
@@ -353,6 +363,7 @@ module HireFire::Macro::Sidekiq
   .library_loaded?() [HireFire::Macro::Sidekiq]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::Sidekiq]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queue(*args) [HireFire::Macro::Deprecated::Sidekiq]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Macro::Sidekiq]
@@ -403,6 +414,7 @@ module HireFire::Macro::SolidQueue
   .library_loaded?() [HireFire::Macro::SolidQueue]
   .plan_connection_options() [HireFire::Plan::Hooks]
   .plan_options(strategy, options) [HireFire::Macro::SolidQueue]
+  .plan_source(**options) [HireFire::Plan::Hooks]
   .queues_required?() [HireFire::Plan::Hooks]
   .reinit_after_fork() [HireFire::Macro::SolidQueue]
   .release() [HireFire::Plan::Hooks]
@@ -444,6 +456,7 @@ class HireFire::Plan::Entry
   #problem_message()
   #queues()
   #sampleable?()
+  #source()
   #strategy()
   #truncated?()
   #working()
@@ -456,6 +469,7 @@ module HireFire::Plan::Hooks
   #library_loaded?()
   #plan_connection_options()
   #plan_options(strategy, options)
+  #plan_source(**options)
   #queues_required?()
   #reinit_after_fork()
   #release()
@@ -471,6 +485,12 @@ class HireFire::Probe
   #measure(entry)
   #record(entry, ms)
 class HireFire::Railtie < Rails::Railtie
+class HireFire::Requests
+  .capacity(env) [HireFire::Requests]
+  #finish()
+  #open_until()
+  #reinit_after_fork()
+  #start(capacity)
 module HireFire::Sample
   .coerce(value) [HireFire::Sample]
   .format(value) [HireFire::Sample]

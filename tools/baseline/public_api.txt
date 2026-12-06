@@ -168,10 +168,10 @@ class HireFire::Lease
   #trace?()
   DROP_WAIT = 60
 class HireFire::Lease::GrantBody < Struct
-  .[](*) [HireFire::Lease::GrantBody(keyword_init: true)]
-  .keyword_init?() [HireFire::Lease::GrantBody(keyword_init: true)]
-  .members() [HireFire::Lease::GrantBody(keyword_init: true)]
-  .new(*) [HireFire::Lease::GrantBody(keyword_init: true)]
+  .[](*) [HireFire::Lease::GrantBody]
+  .keyword_init?() [HireFire::Lease::GrantBody]
+  .members() [HireFire::Lease::GrantBody]
+  .new(*) [HireFire::Lease::GrantBody]
   #job_queues()
   #job_queues=(_)
   #trace()

@@ -187,10 +187,10 @@
     "TTL_BOUNDS = 5..3600"
   ],
   "HireFire::Lease::GrantBody": [
-    ".[](*) [HireFire::Lease::GrantBody(keyword_init: true)]",
-    ".keyword_init?() [HireFire::Lease::GrantBody(keyword_init: true)]",
-    ".members() [HireFire::Lease::GrantBody(keyword_init: true)]",
-    ".new(*) [HireFire::Lease::GrantBody(keyword_init: true)]",
+    ".[](*) [HireFire::Lease::GrantBody]",
+    ".keyword_init?() [HireFire::Lease::GrantBody]",
+    ".members() [HireFire::Lease::GrantBody]",
+    ".new(*) [HireFire::Lease::GrantBody]",
     "#job_queues()",
     "#job_queues=(_)",
     "#trace()",

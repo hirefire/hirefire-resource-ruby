@@ -33,8 +33,7 @@ module HireFire
 
         @session&.halt
         reset_after_fork if forked
-        retired = (@session || @retired)&.sample_thread
-        @session = Session.new(@configuration, after: retired).start
+        @session = Session.new(@configuration, after: @session || @retired).start
         @retired = nil
         @pid = Process.pid
       end

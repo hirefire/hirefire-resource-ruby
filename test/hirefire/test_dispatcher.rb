@@ -2517,6 +2517,41 @@ class HireFire::DispatcherTest < Minitest::Test
     5.times { release << true }
   end
 
+  def test_a_new_session_does_not_sample_while_a_round_of_a_session_two_starts_before_it_is_still_running
+    stub_lease(granted: true)
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    entered = Queue.new
+    release = Queue.new
+    rounds = 0
+    HireFire.configuration.dyno(:worker) do
+      rounds += 1
+      entered << true
+      release.pop
+      1
+    end
+    dispatcher = HireFire.configuration.dispatcher
+
+    with_tick(0.01) do
+      assert dispatcher.start
+      Timeout.timeout(5) { entered.pop }
+      assert dispatcher.stop(flush: false)
+      assert dispatcher.start
+      sleep(0.05)
+      assert dispatcher.stop(flush: false)
+      assert dispatcher.start
+      sleep(0.2)
+      assert_equal 1, rounds
+
+      release << true
+      Timeout.timeout(5) { entered.pop }
+      assert_equal 2, rounds
+      release << true
+      dispatcher.stop
+    end
+  ensure
+    5.times { release << true }
+  end
+
   def test_a_new_session_does_not_sample_while_a_round_of_a_session_whose_dispatch_loop_ended_is_still_running
     stub_lease(granted: true)
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)

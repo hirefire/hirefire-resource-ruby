@@ -7,8 +7,6 @@ require_relative "failure_log"
 module HireFire
   class Dispatcher
     class Session
-      attr_reader :sample_thread
-
       def initialize(configuration, after: nil)
         @configuration = configuration
         @predecessor = after
@@ -47,6 +45,10 @@ module HireFire
 
       def alive?
         @live && !!@dispatch_thread&.alive?
+      end
+
+      def sampler_running?
+        !!@sample_thread&.alive? || predecessor_running?
       end
 
       def halt(handoff: false)
@@ -169,7 +171,7 @@ module HireFire
       end
 
       def ensure_lease_loop
-        return if @lease_thread&.alive? || @predecessor&.alive? || !enter_race?
+        return if @lease_thread&.alive? || predecessor_running? || !enter_race?
 
         @lease_thread = spawn("hirefire-lease") { lease_loop }
       end
@@ -178,6 +180,11 @@ module HireFire
         return if @sample_thread&.alive?
 
         @sample_thread = spawn("hirefire-sample") { sample_loop }
+      end
+
+      def predecessor_running?
+        @predecessor = nil unless @predecessor&.sampler_running?
+        !@predecessor.nil?
       end
 
       def sampling?

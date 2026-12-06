@@ -656,13 +656,14 @@ class HireFireTest < Minitest::Test
   def test_a_fork_from_a_file_of_another_name_below_resque_is_still_a_handover
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     boot_web_process
+    session = HireFire.configuration.dispatcher.instance_variable_get(:@session)
 
     status = in_a_job_fork(file: "lib/resque/pool.rb") do
       HireFire.configuration.dispatcher.running? ? "running" : "stopped"
     end
 
     assert_equal "running", status
-    refute HireFire.configuration.dispatcher.running?
+    refute_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
   end
 
   def test_a_web_process_that_forks_a_helper_reports_again_once_the_helper_is_gone

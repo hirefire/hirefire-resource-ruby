@@ -4,7 +4,7 @@ This gem integrates Ruby applications running on [Heroku] with [HireFire]'s auto
 
 **Supported runtimes:**
 
-- Ruby 3.1+
+- Ruby 3.2+
 
 **Supported web frameworks:**
 
@@ -24,7 +24,7 @@ This gem integrates Ruby applications running on [Heroku] with [HireFire]'s auto
 - Queue Classic 4+
 - Bunny 2+ (size only, no job queue latency)
 
-Ruby 3.1+ is required and tested for the library core, Rack, Rails 7, Sinatra, Hanami 2, Sidekiq 7, Bunny, and Resque 2. Rails 8, Sidekiq 8, and Resque 3 require Ruby 3.2+. Hanami 3 requires Ruby 3.3+. Solid Queue, Good Job, Delayed Job, Que, and Queue Classic are tested with Rails 8 and follow that Ruby 3.2+ floor.
+Ruby 3.2+ is required and tested for the library core and every web framework and worker library above, except Hanami 3, which requires Ruby 3.3+.
 
 The test suite runs against the newest release of each supported major version of each runtime and library. Older versions may still work, but are not officially supported.
 
@@ -36,7 +36,7 @@ Changelog lives in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-
 
 Version 2.0 pushes every metric to HireFire, where 1.x answered a poll for job metrics. Each process that collects metrics sends them to `data.hirefire.io` over HTTPS, so a network policy that limits outbound traffic has to allow that host. 1.x sent request queue time to `logdrain.hirefire.io`.
 
-- **Requirements:** Ruby 3.1 or later. Official support starts at Rails 7, Sinatra 3, Hanami 2, Sidekiq 7, Good Job 3, Que 1, Solid Queue 1, and Mongoid 9 for Delayed Job on Mongoid.
+- **Requirements:** Ruby 3.2 or later. Official support starts at Rails 7, Sinatra 3, Hanami 2, Sidekiq 7, Good Job 3, Que 1, Solid Queue 1, and Mongoid 9 for Delayed Job on Mongoid.
 - **Required changes:** None for most apps: a 1.x configuration runs unchanged. A `config.dyno` block has to return a non-negative number, or a string that holds one in plain decimal digits, such as `"5"` or `"1.5"`. One that returns `nil` or another string needs a change. A dyno name takes one block, and names are compared without case, so a `HireFire.configure` block that declares one may run once in a process. An app with 20,000 or more running Sidekiq jobs loses the samples that name queues, unless they pass `skip_working: true` or `server: true`.
 - **Where a block runs:** A `config.dyno` block runs on a thread of the library, in one process of the app at a time, which can be a worker. 1.x called it in the web process.
 - **Lines that can go:** `config.dyno(:web)` without a block, which does nothing now. `config.log_queue_metrics = true`, once the manager uses HireFire Request Queue Time in place of Logplex Request Queue Time.
@@ -46,7 +46,7 @@ Every change is listed in [CHANGELOG.md](https://github.com/hirefire/hirefire-re
 
 ## Development
 
-Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). PostgreSQL, MongoDB, Redis, and RabbitMQ for the macro tests run in containers, and mise installs the pinned Ruby versions from `.tool-versions` (Ruby 3.1.7 is included so the 3.1 CI cell can run locally). `bin/services up` starts them on Docker-assigned free host ports recorded in a git-ignored `.env` (read by the test suite). `bin/services down` stops them and removes `.env`. Because the ports are assigned fresh at startup, multiple worktrees can run side by side without conflicting with each other or with any system-wide databases.
+Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). PostgreSQL, MongoDB, Redis, and RabbitMQ for the macro tests run in containers, and mise installs the pinned Ruby versions from `.tool-versions`. `bin/services up` starts them on Docker-assigned free host ports recorded in a git-ignored `.env` (read by the test suite). `bin/services down` stops them and removes `.env`. Because the ports are assigned fresh at startup, multiple worktrees can run side by side without conflicting with each other or with any system-wide databases.
 
 - Run `bin/setup` to prepare the environment.
 - Run `bin/services up` / `bin/services down` to start / stop PostgreSQL, MongoDB, Redis, and RabbitMQ.

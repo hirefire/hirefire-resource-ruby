@@ -68,7 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - Serving `GET /hirefire/:token/info` and `GET /hirefire` when the token matched.
-- Official support for Ruby 2.7 and 3.0.
+- Official support for Ruby 2.7, 3.0, and 3.1. Ruby 3.1 reached its end of life in March 2025, and an app on it stays on 1.x.
 - Official support for Sidekiq 6, Good Job 2, Que 0, Solid Queue 0, and Mongoid 8 for Delayed Job.
 - `HireFire::Macro::Bunny::ConnectionError`. 1.x never raised it. A failed connection raises the error of Bunny or `Timeout::Error`, as before.
 - Internal names that 1.x left public: the classes `HireFire::Web` and `HireFire::Worker`, the module `HireFire::Utility`, the error `HireFire::Configuration::LogQueueMetricsUnsupportedError`, the accessors `config.web`, `config.workers`, and `HireFire.configuration=`, the constants `HireFire::Macro::Resque::SIZE_METHODS`, `HireFire::Macro::SolidQueue::SIZE_METHODS`, `HireFire::Macro::SolidQueue::LATENCY_METHODS`, and `HireFire::Macro::Que::VERSION_1_0_0`, the Good Job helper methods `error_event_supported?` and `discarded_enum`, which are private, and `interrupted_enum`, `unhandled_enum`, `handled_enum`, `retried_enum`, and `retry_stopped_enum`, which are gone.

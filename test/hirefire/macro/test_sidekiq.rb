@@ -854,27 +854,11 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
   def test_the_server_script_does_not_hold_redis_for_long_on_a_large_due_set
     seed_due_scheduled(500_000)
-    pinger = RedisClient.new(url: ENV.fetch("REDIS_URL"))
-    slowest = 0.0
-    running = true
-    thread = Thread.new do
-      while running
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        pinger.call("PING")
-        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-        slowest = elapsed if elapsed > slowest
-        sleep(0.005)
-      end
-    end
-    sleep(0.2)
+    before = redis_cpu_seconds
     size = HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, skip_retries: true, skip_working: true)
-    running = false
-    thread.join
 
     assert_equal 500_000, size
-    assert_operator slowest, :<, 0.1
-  ensure
-    pinger&.close
+    assert_operator redis_cpu_seconds - before, :<, 0.2
   end
 
   def test_server_lookup_recovers_from_flushed_scripts_end_to_end
@@ -1246,6 +1230,11 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
   def zrange_calls
     Sidekiq.redis { |connection| connection.call("info", "commandstats") }[/cmdstat_zrange:calls=(\d+)/, 1].to_i
+  end
+
+  def redis_cpu_seconds
+    stats = Sidekiq.redis { |connection| connection.call("info", "cpu") }
+    %w[sys user].sum { |kind| Float(stats[/^used_cpu_#{kind}_main_thread:([\d.]+)/, 1]) }
   end
 
   def seed_due_scheduled(count, queue: "default", set: "schedule")

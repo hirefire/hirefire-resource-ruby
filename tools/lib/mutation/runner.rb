@@ -11,6 +11,8 @@ module Tools
     class Runner
       FREE_CELLS = %w[default rack_2 rack_3 rails_7 rails_8 sinatra_3 sinatra_4 hanami_2 hanami_3].freeze
       CELL_TIMEOUT = 45
+      PREFLIGHT_TIMEOUT = 600
+      SLOWDOWN = 3
       FOCUSED = {
         "dispatcher/session" => %w[test_dispatcher.rb test_wire.rb],
         "dispatcher/failure_log" => %w[dispatcher/test_failure_log.rb test_dispatcher.rb],
@@ -39,6 +41,7 @@ module Tools
         @pending = 0
         @pending_lock = Mutex.new
         @done = ConditionVariable.new
+        @limits = Hash.new(CELL_TIMEOUT)
       end
 
       def run
@@ -73,12 +76,22 @@ module Tools
       def preflight
         (@free_dirs + @service_dirs).each { |dir| FileUtils.cp_r(File.join(@root, "lib/."), File.join(dir, "lib")) }
         checks = @free_dirs.map { |dir| [dir, FREE_CELLS] } + @service_dirs.map { |dir| [dir, @cells.keys - FREE_CELLS] }
-        failures = checks.map do |dir, cells|
-          Thread.new { cells.reject { |cell| run_cell(dir, cell) == :passed }.map { |cell| "#{dir}: #{cell}" } }
+        results = checks.map do |dir, cells|
+          Thread.new do
+            cells.map do |cell|
+              started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              outcome = run_cell(dir, cell, nil, PREFLIGHT_TIMEOUT)
+              [dir, cell, outcome, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+            end
+          end
         end.flat_map(&:value)
+        failures = results.reject { |_, _, outcome, _| outcome == :passed }.map { |dir, cell, _, _| "#{dir}: #{cell}" }
         abort "unmutated cells fail, so no result would mean anything:\n#{failures.join("\n")}" if failures.any?
 
+        results.each { |_, cell, _, seconds| @limits[cell] = [@limits[cell], (seconds * SLOWDOWN).ceil].max }
+        raised = @limits.select { |_, limit| limit > CELL_TIMEOUT }.sort.map { |cell, limit| "#{cell} #{limit}s" }
         puts "preflight passed in #{checks.size} worker directories"
+        puts "whole-cell limits above #{CELL_TIMEOUT}s: #{raised.join(", ")}" if raised.any?
       end
 
       def covering_cells(mutant)
@@ -150,14 +163,14 @@ module Tools
         (tests & @cells.fetch("default")).map { |test| File.join(dir, "test/hirefire", test) }
       end
 
-      def run_cell(dir, cell, paths = nil)
+      def run_cell(dir, cell, paths = nil, limit = paths ? CELL_TIMEOUT : @limits[cell])
         paths ||= @cells.fetch(cell).map { |file| File.join(dir, "test/hirefire", file) }
         env = {"BUNDLE_GEMFILE" => File.join(dir, "gemfiles/#{cell}.gemfile"), "COVERAGE" => "false"}
         command = ["bundle", "exec", "ruby", "-Ilib:test", "-e", "ARGV.each { |file| require file }", *paths]
         Bundler.with_unbundled_env do
           pid = Process.spawn(env, *command, chdir: dir, out: File::NULL, err: File::NULL, pgroup: true)
           waiter = Thread.new { Process.wait2(pid).last }
-          if waiter.join(CELL_TIMEOUT)
+          if waiter.join(limit)
             waiter.value.success? ? :passed : :failed
           else
             begin

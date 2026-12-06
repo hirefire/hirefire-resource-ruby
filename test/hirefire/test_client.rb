@@ -734,6 +734,31 @@ class HireFire::ClientTest < Minitest::Test
     ENV.delete("HIREFIRE_DATA_URL")
   end
 
+  def test_below_ruby_3_4_the_client_tries_each_address_of_the_host_once
+    HireFire::ForkGuard.stubs(:active?).returns(true)
+    ENV["HIREFIRE_DATA_URL"] = "http://localhost:9"
+    addresses = ["::1", "127.0.0.1", "::1"].map { |ip| Addrinfo.tcp(ip, 9) }
+    Addrinfo.stubs(:getaddrinfo).returns(addresses)
+    Net::HTTP.any_instance.expects(:start).twice.raises(Errno::ECONNREFUSED)
+
+    assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+  ensure
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
+  def test_from_ruby_3_4_the_client_leaves_the_lookup_to_net_http
+    HireFire::ForkGuard.stubs(:active?).returns(false)
+    looked_up = false
+    client.define_singleton_method(:lookup) do |_host, _port|
+      looked_up = true
+      ["127.0.0.1"]
+    end
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+
+    assert client.submit_samples("[]").ok?
+    refute looked_up
+  end
+
   def test_reconnects_when_host_or_port_changes
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     client.submit_samples("[]")

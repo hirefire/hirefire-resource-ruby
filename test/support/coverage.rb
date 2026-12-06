@@ -8,12 +8,7 @@ if ENV["COVERAGE"] == "true"
     coverage_dir ENV.fetch("COVERAGE_DIR", "coverage")
     enable_coverage :branch
     merge_timeout 604_800
-    if SimpleCov.respond_to?(:cover)
-      cover "lib/**/*.rb"
-    else
-      track_files "lib/**/*.rb"
-      add_filter { |source| !source.filename.start_with?(File.join(SimpleCov.root, "lib/")) }
-    end
+    cover "lib/**/*.rb"
     formatter SimpleCov::Formatter::SimpleFormatter if ENV["COVERAGE_DIR"]
   end
 end

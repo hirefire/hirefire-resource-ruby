@@ -34,6 +34,14 @@ HireFire.singleton_class.prepend(Module.new do
   end
 end)
 
+HireFire::Client.prepend(Module.new do
+  private
+
+  def lookup(host, port)
+    HireFire::Client::LOCAL_HOSTS.include?(host) ? super : [host]
+  end
+end)
+
 require "minitest/autorun"
 require "mocha/minitest"
 

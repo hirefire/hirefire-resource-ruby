@@ -76,10 +76,35 @@ class ForkGuardTest < Minitest::Test
     refute lock.locked?
   end
 
-  def test_a_fork_waits_while_the_client_opens_its_connection
+  def test_a_fork_waits_while_the_client_looks_up_the_host
+    HireFire::ForkGuard.stubs(:active?).returns(true)
+    looking = Queue.new
+    client = HireFire::Client.new(HireFire.configuration)
+    client.define_singleton_method(:lookup) do |_host, _port|
+      looking << true
+      sleep 0.5
+      ["127.0.0.1"]
+    end
+    ENV["HIREFIRE_TOKEN"] = "fork-guard-token"
+    ENV["HIREFIRE_DATA_URL"] = "https://127.0.0.1:9"
+    stub_request(:post, "https://127.0.0.1:9/metrics/lease").to_return(status: 200)
+    connecting = Thread.new { client.request_lease("fork-guard") }
+    Timeout.timeout(5) { looking.pop }
+
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    pid = Process.fork { exit!(0) }
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    Process.wait(pid)
+
+    assert_operator elapsed, :>=, 0.3
+  ensure
+    connecting&.join(5)
+  end
+
+  def test_a_fork_does_not_wait_while_the_client_connects_and_shakes_hands
     HireFire::ForkGuard.stubs(:active?).returns(true)
 
-    assert_operator fork_while_the_client_connects, :>=, 0.3
+    assert_operator fork_while_the_client_connects, :<, 0.3
   end
 
   def test_a_fork_does_not_wait_where_ruby_keeps_a_fork_out_of_a_name_lookup_itself

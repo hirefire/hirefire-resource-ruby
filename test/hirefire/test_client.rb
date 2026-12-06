@@ -681,6 +681,59 @@ class HireFire::ClientTest < Minitest::Test
     assert_requested request, times: 2
   end
 
+  def test_below_ruby_3_4_the_client_connects_to_the_next_address_of_the_host_when_one_refuses
+    HireFire::ForkGuard.stubs(:active?).returns(true)
+    server = TCPServer.new("127.0.0.1", 0)
+    port = server.addr[1]
+    acceptor = Thread.new { server.accept }
+    WebMock.disable_net_connect!(allow_localhost: true, net_http_connect_on_start: true)
+    ENV["HIREFIRE_DATA_URL"] = "http://hirefire.test:#{port}"
+    other = HireFire::Client.new(HireFire.configuration)
+    other.define_singleton_method(:lookup) { |_host, _port| ["::1", "127.0.0.1"] }
+    stub_request(:post, "http://hirefire.test:#{port}/metrics/ingest").to_return(status: 200)
+
+    assert other.submit_samples("[]").ok?
+    assert_equal "127.0.0.1", other.instance_variable_get(:@http).ipaddr
+    assert Timeout.timeout(5) { acceptor.value }
+  ensure
+    acceptor&.value&.close if acceptor&.join(1)
+    acceptor&.kill
+    server&.close
+    WebMock.disable_net_connect!
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
+  def test_below_ruby_3_4_the_client_fails_with_the_error_of_the_last_address_when_every_one_refuses
+    HireFire::ForkGuard.stubs(:active?).returns(true)
+    closed = TCPServer.new("127.0.0.1", 0)
+    port = closed.addr[1]
+    closed.close
+    WebMock.disable_net_connect!(allow_localhost: true, net_http_connect_on_start: true)
+    ENV["HIREFIRE_DATA_URL"] = "http://localhost:#{port}"
+    other = HireFire::Client.new(HireFire.configuration)
+    other.define_singleton_method(:lookup) { |_host, _port| ["::1", "127.0.0.1"] }
+
+    error = assert_raises(HireFire::Errors::RequestError) { other.submit_samples("[]") }
+
+    assert_match(/ECONNREFUSED.*127\.0\.0\.1:#{port}/, error.message)
+  ensure
+    WebMock.disable_net_connect!
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
+  def test_below_ruby_3_4_a_failed_lookup_names_the_host_as_a_failed_connection_does
+    HireFire::ForkGuard.stubs(:active?).returns(true)
+    ENV["HIREFIRE_DATA_URL"] = "http://localhost:9"
+    Addrinfo.stubs(:getaddrinfo).raises(SocketError, "getaddrinfo: Name or service not known")
+
+    error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+
+    assert_equal "Network error (SocketError: Failed to open TCP connection to localhost:9 " \
+      "(getaddrinfo: Name or service not known)).", error.message
+  ensure
+    ENV.delete("HIREFIRE_DATA_URL")
+  end
+
   def test_reconnects_when_host_or_port_changes
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     client.submit_samples("[]")

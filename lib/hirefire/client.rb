@@ -127,9 +127,27 @@ module HireFire
       http.read_timeout = @timeout
       http.write_timeout = @timeout
       http.keep_alive_timeout = 60
-      ForkGuard.hold { http.start }
+      open_connection(http)
       @owner_pid = Process.pid
       @http = http
+    end
+
+    def open_connection(http)
+      return http.start unless ForkGuard.active?
+
+      addresses = ForkGuard.hold { lookup(http.address, http.port) }
+      addresses.each_with_index do |address, index|
+        http.ipaddr = address
+        return http.start
+      rescue SystemCallError
+        raise if index == addresses.size - 1
+      end
+    end
+
+    def lookup(host, port)
+      Addrinfo.getaddrinfo(host, port, nil, :STREAM).map(&:ip_address).uniq
+    rescue SocketError => e
+      raise e, "Failed to open TCP connection to #{host}:#{port} (#{e.message})"
     end
 
     def reusable?

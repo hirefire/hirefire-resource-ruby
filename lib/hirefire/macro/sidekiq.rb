@@ -67,7 +67,7 @@ module HireFire
         end
 
         def working_size(queues)
-          return ::Sidekiq::Workers.new.size if queues.empty?
+          return ::Sidekiq::WorkSet.new.size if queues.empty?
 
           now = Time.now
           now_as_i = now.to_i

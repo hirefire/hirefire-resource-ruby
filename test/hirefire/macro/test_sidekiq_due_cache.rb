@@ -73,6 +73,15 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
     assert_equal [0, 1, 0, 2], reads("schedule")
   end
 
+  def test_the_running_jobs_are_read_without_the_old_name_of_the_work_set
+    plant_running(queue: "default")
+    old_name = ::Sidekiq.send(:remove_const, :Workers)
+
+    assert_equal 1, Macro.job_queue_working(:default)
+  ensure
+    ::Sidekiq.const_set(:Workers, old_name) if old_name
+  end
+
   def test_each_redis_of_a_round_has_running_jobs_of_its_own
     plant_running(queue: "default")
     Sidekiq::Client.via(shard) { 2.times { plant_running(queue: "default") } }
@@ -442,7 +451,7 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
   end
 
   def test_a_new_round_reads_the_running_jobs_again
-    Sidekiq::Workers.any_instance.expects(:each).twice
+    Sidekiq::WorkSet.any_instance.expects(:each).twice
 
     Macro.job_queue_working(:default)
     Cache.begin_sample!
@@ -450,14 +459,14 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
   end
 
   def test_the_running_jobs_are_read_once_in_a_round
-    Sidekiq::Workers.any_instance.expects(:each).once
+    Sidekiq::WorkSet.any_instance.expects(:each).once
 
     3.times { assert_equal 0, Macro.job_queue_working(:default) }
   end
 
   def test_the_running_jobs_are_read_on_every_call_outside_a_round
     Cache.end_sample!
-    Sidekiq::Workers.any_instance.expects(:each).twice
+    Sidekiq::WorkSet.any_instance.expects(:each).twice
 
     2.times { assert_equal 0, Macro.job_queue_working(:default) }
   end

@@ -435,6 +435,16 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 0, HireFire::Macro::Sidekiq.job_queue_size(skip_working: true)
   end
 
+  def test_the_running_count_of_all_queues_does_not_need_the_old_name_of_the_work_set
+    enqueue_working(queue: "default")
+    enqueue_working(queue: "mailer")
+    old_name = ::Sidekiq.send(:remove_const, :Workers)
+
+    assert_equal 2, HireFire::Macro::Sidekiq.job_queue_working
+  ensure
+    ::Sidekiq.const_set(:Workers, old_name) if old_name
+  end
+
   def test_working_named_queue_filter_when_skip_working_false
     enqueue_working(queue: "default", run_at: Time.now.to_i - 60)
     enqueue_working(queue: "mailer", run_at: Time.now.to_i - 90)
@@ -989,7 +999,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_the_running_count_reads_the_hash_form_of_a_work_entry
     Timecop.freeze(Time.at(Time.now.to_i)) do
       now = Time.now.to_i
-      Sidekiq::Workers.any_instance.stubs(:each).multiple_yields(
+      Sidekiq::WorkSet.any_instance.stubs(:each).multiple_yields(
         ["process", "thread-1", {"queue" => "default", "run_at" => now - 60}],
         ["process", "thread-2", {"queue" => "default", "run_at" => now}],
         ["process", "thread-3", {"queue" => "default", "run_at" => now + 60}],
@@ -1044,7 +1054,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
       assert_equal 3, HireFire::Macro::Sidekiq.job_queue_working(:default)
     end
     stub_due_cache_const(:WORKING_MEMBER_BUDGET, 3) do
-      ::Sidekiq::Workers.any_instance.expects(:each).never
+      ::Sidekiq::WorkSet.any_instance.expects(:each).never
       error = assert_raises(HireFire::Errors::SampleIncompleteError) { HireFire::Macro::Sidekiq.job_queue_working(:default) }
       assert_equal "Sidekiq working map exceeded budget", error.message
     end
@@ -1207,8 +1217,8 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     enqueue_working(queue: "default")
     enqueue_working(queue: "mailer")
     calls = 0
-    original = Sidekiq::Workers.method(:new)
-    Sidekiq::Workers.define_singleton_method(:new) do |*args, **kwargs|
+    original = Sidekiq::WorkSet.method(:new)
+    Sidekiq::WorkSet.define_singleton_method(:new) do |*args, **kwargs|
       calls += 1
       original.call(*args, **kwargs)
     end
@@ -1223,7 +1233,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 1, calls
   ensure
     HireFire::Macro::Sidekiq.after_sample_job_queues
-    Sidekiq::Workers.singleton_class.remove_method(:new)
+    Sidekiq::WorkSet.singleton_class.remove_method(:new)
   end
 
   private

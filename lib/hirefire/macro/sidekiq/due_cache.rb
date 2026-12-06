@@ -92,7 +92,7 @@ module HireFire
             end
 
             jobs = []
-            ::Sidekiq::Workers.new.each { |_key, _tid, job| jobs << job }
+            ::Sidekiq::WorkSet.new.each { |_key, _tid, job| jobs << job }
             jobs
           end
 

@@ -79,16 +79,19 @@ module Tools
         results = checks.map do |dir, cells|
           Thread.new do
             cells.map do |cell|
+              log = File.join(File.dirname(@results), "preflight", "#{File.basename(dir)}-#{cell}.log")
+              FileUtils.mkdir_p(File.dirname(log))
               started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-              outcome = run_cell(dir, cell, nil, PREFLIGHT_TIMEOUT)
-              [dir, cell, outcome, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+              outcome = run_cell(dir, cell, nil, PREFLIGHT_TIMEOUT, log)
+              File.delete(log) if outcome == :passed
+              [dir, cell, outcome, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, log]
             end
           end
         end.flat_map(&:value)
-        failures = results.reject { |_, _, outcome, _| outcome == :passed }.map { |dir, cell, _, _| "#{dir}: #{cell}" }
+        failures = results.reject { |_, _, outcome| outcome == :passed }.map { |dir, cell, outcome, _, log| "#{dir}: #{cell} #{outcome}, output in #{log}" }
         abort "unmutated cells fail, so no result would mean anything:\n#{failures.join("\n")}" if failures.any?
 
-        results.each { |_, cell, _, seconds| @limits[cell] = [@limits[cell], (seconds * SLOWDOWN).ceil].max }
+        results.each { |_, cell, _, seconds, _| @limits[cell] = [@limits[cell], (seconds * SLOWDOWN).ceil].max }
         raised = @limits.select { |_, limit| limit > CELL_TIMEOUT }.sort.map { |cell, limit| "#{cell} #{limit}s" }
         puts "preflight passed in #{checks.size} worker directories"
         puts "whole-cell limits above #{CELL_TIMEOUT}s: #{raised.join(", ")}" if raised.any?
@@ -163,12 +166,12 @@ module Tools
         (tests & @cells.fetch("default")).map { |test| File.join(dir, "test/hirefire", test) }
       end
 
-      def run_cell(dir, cell, paths = nil, limit = paths ? CELL_TIMEOUT : @limits[cell])
+      def run_cell(dir, cell, paths = nil, limit = paths ? CELL_TIMEOUT : @limits[cell], output = File::NULL)
         paths ||= @cells.fetch(cell).map { |file| File.join(dir, "test/hirefire", file) }
         env = {"BUNDLE_GEMFILE" => File.join(dir, "gemfiles/#{cell}.gemfile"), "COVERAGE" => "false"}
         command = ["bundle", "exec", "ruby", "-Ilib:test", "-e", "ARGV.each { |file| require file }", *paths]
         Bundler.with_unbundled_env do
-          pid = Process.spawn(env, *command, chdir: dir, out: File::NULL, err: File::NULL, pgroup: true)
+          pid = Process.spawn(env, *command, chdir: dir, out: output, err: [:child, :out], pgroup: true)
           waiter = Thread.new { Process.wait2(pid).last }
           if waiter.join(limit)
             waiter.value.success? ? :passed : :failed

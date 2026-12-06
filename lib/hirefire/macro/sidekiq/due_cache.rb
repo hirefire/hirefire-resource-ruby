@@ -40,11 +40,18 @@ module HireFire
           end
 
           def working_jobs
-            @mutex.synchronize do
+            outcome = @mutex.synchronize do
               next read_working_jobs unless @round
 
-              @working[::Sidekiq.redis_pool] ||= read_working_jobs
+              @working[::Sidekiq.redis_pool] ||= begin
+                read_working_jobs
+              rescue HireFire::Errors::SampleIncompleteError => error
+                error
+              end
             end
+            raise outcome if outcome.is_a?(HireFire::Errors::SampleIncompleteError)
+
+            outcome
           end
 
           def latency(set_name, queues)
@@ -80,14 +87,24 @@ module HireFire
 
           def read_working_jobs
             started = Clock.monotonic
-            jobs = []
-            ::Sidekiq::Workers.new.each do |_key, _tid, job|
-              jobs << job
-              if jobs.size >= WORKING_MEMBER_BUDGET || (Clock.monotonic - started) >= WALK_TIME_BUDGET
-                raise HireFire::Errors::SampleIncompleteError, "Sidekiq working map exceeded budget"
-              end
+            if working_map_size > WORKING_MEMBER_BUDGET || (Clock.monotonic - started) >= WALK_TIME_BUDGET
+              raise HireFire::Errors::SampleIncompleteError, "Sidekiq working map exceeded budget"
             end
+
+            jobs = []
+            ::Sidekiq::Workers.new.each { |_key, _tid, job| jobs << job }
             jobs
+          end
+
+          def working_map_size
+            ::Sidekiq.redis do |connection|
+              processes = connection.sscan("processes").to_a
+              next 0 if processes.empty?
+
+              connection.pipelined do |pipeline|
+                processes.each { |process| pipeline.call("HLEN", "#{process}:work") }
+              end.sum(&:to_i)
+            end
           end
         end
 

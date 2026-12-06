@@ -1052,17 +1052,32 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_in_delta 120, enqueued_only_latency(:broken, :default), LATENCY_DELTA
   end
 
-  def test_the_running_jobs_read_stops_at_its_member_budget
+  def test_a_running_jobs_map_past_its_member_budget_is_not_read
     3.times { enqueue_working(queue: "default") }
+    enqueue_working(queue: "mailer")
 
     stub_due_cache_const(:WORKING_MEMBER_BUDGET, 4) do
       assert_equal 3, HireFire::Macro::Sidekiq.job_queue_working(:default)
     end
     stub_due_cache_const(:WORKING_MEMBER_BUDGET, 3) do
+      ::Sidekiq::Workers.any_instance.expects(:each).never
       error = assert_raises(HireFire::Errors::SampleIncompleteError) { HireFire::Macro::Sidekiq.job_queue_working(:default) }
       assert_equal "Sidekiq working map exceeded budget", error.message
     end
     assert_equal 20_000, HireFire::Macro::Sidekiq::DueCache::WORKING_MEMBER_BUDGET
+  end
+
+  def test_a_running_jobs_map_past_its_budget_is_sized_once_per_sample_round
+    3.times { enqueue_working(queue: "default") }
+    HireFire::Macro::Sidekiq::DueCache.expects(:working_map_size).once.returns(3)
+
+    stub_due_cache_const(:WORKING_MEMBER_BUDGET, 2) do
+      wave = HireFire::Macro::Sidekiq::DueCache.begin_sample!
+      2.times do
+        assert_raises(HireFire::Errors::SampleIncompleteError) { HireFire::Macro::Sidekiq.job_queue_working(:default) }
+      end
+      HireFire::Macro::Sidekiq::DueCache.end_sample!(wave)
+    end
   end
 
   def test_the_running_jobs_read_stops_at_its_time_budget

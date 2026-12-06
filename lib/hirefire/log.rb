@@ -47,8 +47,16 @@ module HireFire
     def hide(text)
       text.gsub(/\S+/) do |run|
         start = run.index("://")
-        stop = start && run.rindex("@")
-        (stop && stop >= start + 3) ? "#{run[0, start + 3]}***#{run[stop..]}" : run
+        next run unless start
+
+        rest = start + 3
+        query = run.index(/[?#]/, rest)
+        stop = query || run.size
+        next "#{run[0, rest]}***" if run.index("@", stop)
+
+        at = run.rindex("@")
+        head = (at && at >= rest) ? "#{run[0, rest]}***#{run[at...stop]}" : run[0, stop]
+        query ? "#{head}#{run[query]}***" : head
       end
     end
 

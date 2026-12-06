@@ -72,7 +72,7 @@ class HireFire::LogTest < Minitest::Test
     {
       "amqps://user:secret@rabbit.example/vhost" => "amqps://***@rabbit.example/vhost",
       "redis://:secret@host/0?password=other#x" => "redis://***@host/0",
-      "redis://:pa?ss#wo@host/0" => "redis://***@host/0",
+      "redis://:pa?ss#wo@host/0" => "redis://***",
       "postgres://db.example/app?password=secret" => "postgres://db.example/app",
       "redis://host\n:6379" => 'redis://host\n:6379'
     }.each do |url, expected|
@@ -87,6 +87,30 @@ class HireFire::LogTest < Minitest::Test
       "amqp://user:p@ss/w@rd@broker/vhost failed" => "amqp://***@broker/vhost failed"
     }.each do |message, hidden|
       assert_equal "RuntimeError: #{hidden}", format_message(message)
+    end
+  end
+
+  def test_format_error_hides_the_query_and_fragment_of_a_url
+    {
+      "redis://host:6379/0?password=secret" => "redis://host:6379/0?***",
+      "redis://host:6379/0#secret" => "redis://host:6379/0#***",
+      "rediss://user:secret@host:6380/0?password=other&ssl_cert_reqs=none" => "rediss://***@host:6380/0?***",
+      "postgres://host/app?password=secret failed" => "postgres://host/app?*** failed",
+      "redis://?password=secret" => "redis://?***",
+      "what? who@host" => "what? who@host"
+    }.each do |message, expected|
+      assert_equal "RuntimeError: #{expected}", format_message(message)
+    end
+  end
+
+  def test_format_error_hides_all_of_a_url_with_an_at_sign_after_its_query
+    {
+      "redis://host:6379/0?name=a@b failed" => "redis://*** failed",
+      "redis://host:6379/0?password=p@ss" => "redis://***",
+      "redis://:pa?ss@host:6379/0" => "redis://***",
+      "redis://:pa#ss@host:6379/0" => "redis://***"
+    }.each do |message, expected|
+      assert_equal "RuntimeError: #{expected}", format_message(message)
     end
   end
 

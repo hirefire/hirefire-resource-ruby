@@ -11,7 +11,7 @@ gem "webmock"
 gem "mocha"
 gem "timecop"
 gem "rack"
-gem "simplecov", require: false
+gem "simplecov", "< 1.3", require: false
 
 gem "base64"
 

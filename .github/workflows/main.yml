@@ -15,6 +15,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  BUNDLE_COOLDOWN: "14"
+
 jobs:
   matrix:
     runs-on: ubuntu-latest
@@ -61,7 +64,7 @@ jobs:
       POSTGRES_PORT: 5432
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.16
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -72,7 +75,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       mongodb:
-        image: mongo:7
+        image: mongo:7.0.48
         ports:
           - 27017:27017
         options: >-
@@ -81,7 +84,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7
+        image: redis:7.4.12
         ports:
           - 6379:6379
         options: >-
@@ -90,7 +93,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       rabbitmq:
-        image: rabbitmq:3
+        image: rabbitmq:4.4.1
         ports:
           - 5672:5672
         options: >-

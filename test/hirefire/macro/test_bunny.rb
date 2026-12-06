@@ -344,6 +344,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       refute session.recover_from_connection_close?
       refute_kind_of Thread, session.instance_variable_get(:@session_error_handler)
       assert_empty session.instance_variable_get(:@session_error_handler).all
+      refute session.instance_variable_get(:@session_error_handler).any?
     end
   ensure
     HireFire::Macro::Bunny.release
@@ -414,6 +415,19 @@ class HireFire::Macro::BunnyTest < Minitest::Test
 
     2.times { HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: "amqp://one.example", reuse_connection: true) }
     2.times { HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: "amqp://two.example", reuse_connection: true) }
+  ensure
+    second&.stubs(:close)
+    HireFire::Macro::Bunny.reinit_after_fork
+  end
+
+  def test_a_sample_after_a_fork_reset_opens_a_connection_of_its_own_to_the_same_url
+    first = reusable_session
+    second = reusable_session
+    ::Bunny.expects(:new).twice.returns(first, second)
+
+    HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL, reuse_connection: true)
+    HireFire::Macro::Bunny.reinit_after_fork
+    HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL, reuse_connection: true)
   ensure
     second&.stubs(:close)
     HireFire::Macro::Bunny.reinit_after_fork

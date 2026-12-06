@@ -114,6 +114,11 @@ class HireFire::LogTest < Minitest::Test
     end
   end
 
+  def test_format_error_hides_an_empty_user_and_leaves_an_at_sign_before_the_scheme_alone
+    assert_equal "RuntimeError: redis://***@host:6379/0", format_message("redis://@host:6379/0")
+    assert_equal "RuntimeError: user@://host", format_message("user@://host")
+  end
+
   def test_format_error_hides_the_credentials_of_every_url_and_stops_at_whitespace
     assert_equal "RuntimeError: a://***@h b://***@i", format_message("a://u:p@h b://v:q@i")
     assert_equal "RuntimeError: see https://a.example/x and mail me@b.example",

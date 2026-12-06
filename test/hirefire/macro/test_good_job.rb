@@ -633,6 +633,20 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
       end
     end
 
+    def test_a_fork_reset_ends_the_round_the_child_inherited
+      with_pauses do
+        BasicJob.perform_later
+        BasicJob.set(queue: :mailer).perform_later
+        HireFire::Macro::GoodJob.before_sample_job_queues
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+
+        HireFire::Macro::GoodJob.reinit_after_fork
+        ::GoodJob::Setting.pause(queue: "mailer")
+
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      end
+    end
+
     def test_an_unpaused_queue_counts_its_waiting_jobs_again
       with_pauses do
         Timecop.freeze(1.minute.ago) { BasicJob.perform_later }

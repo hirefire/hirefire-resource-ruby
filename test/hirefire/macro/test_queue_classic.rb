@@ -99,6 +99,22 @@ class HireFire::Macro::QCTest < Minitest::Test
     end
   end
 
+  def test_a_sample_after_a_release_in_the_same_thread_opens_a_new_connection
+    QC::Queue.new("default").enqueue("BasicJob.perform")
+
+    with_a_database_of_its_own do
+      sizes = Thread.new do
+        first = HireFire::Macro::QC.job_queue_size
+        HireFire::Macro::QC.release
+        [first, HireFire::Macro::QC.job_queue_size]
+      ensure
+        HireFire::Macro::QC.release
+      end.value
+
+      assert_equal [1, 1], sizes
+    end
+  end
+
   def test_a_sample_that_cannot_connect_keeps_no_adapter_for_release_to_close
     with_a_database_of_its_own do
       attempts = 0

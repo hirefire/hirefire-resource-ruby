@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "timeout"
 
 class HireFire::RequestsTest < Minitest::Test
   Requests = HireFire::Requests
@@ -28,6 +29,7 @@ class HireFire::RequestsTest < Minitest::Test
     assert_nil Requests.capacity("rack.multithread" => true, "puma.config" => Object.new)
     assert_nil Requests.capacity("rack.multithread" => true, "puma.config" => PumaConfig.new({max_threads: 0}))
     assert_nil Requests.capacity("rack.multithread" => true, "puma.config" => PumaConfig.new({max_threads: "5"}))
+    assert_nil Requests.capacity("rack.multithread" => true, "puma.config" => PumaConfig.new({max_threads: 2.5}))
   end
 
   def test_a_puma_configuration_that_raises_has_no_known_capacity
@@ -74,6 +76,11 @@ class HireFire::RequestsTest < Minitest::Test
     Timecop.freeze(Time.at(1001)) { @requests.finish }
 
     assert_nil @requests.open_until
+
+    Timecop.freeze(Time.at(1002)) { @requests.finish }
+    Timecop.freeze(Time.at(1003)) { @requests.start(1) }
+
+    assert_nil @requests.open_until
   end
 
   def test_a_finish_without_a_start_leaves_the_count_at_zero
@@ -91,5 +98,19 @@ class HireFire::RequestsTest < Minitest::Test
     assert_nil @requests.open_until
     Timecop.freeze(Time.at(1010)) { @requests.start(1) }
     assert_equal 1010, @requests.open_until
+  end
+
+  def test_a_fork_reset_works_while_another_thread_holds_the_lock
+    holder = Thread.new { @requests.instance_variable_get(:@mutex).synchronize { sleep } }
+    sleep(0.01) until holder.status == "sleep"
+
+    @requests.reinit_after_fork
+
+    Timeout.timeout(5) do
+      Timecop.freeze(Time.at(1000)) { @requests.start(1) }
+      assert_equal 1000, @requests.open_until
+    end
+  ensure
+    holder&.kill
   end
 end

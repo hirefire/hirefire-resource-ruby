@@ -109,6 +109,12 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_equal 'config.dyno requires a dyno name as its first argument (got "worker\xFF").', error.message
   end
 
+  def test_dyno_reads_a_name_in_another_encoding_in_that_encoding
+    @configuration.dyno("caf\u{E9}".encode(Encoding::ISO_8859_1)) { 1 }
+
+    assert_equal "caf\u{E9}", @configuration.job_queues.map(&:name).first.encode(Encoding::UTF_8)
+  end
+
   def test_dyno_strips_name_whitespace
     @configuration.dyno("  worker  ") { 1 }
     assert_equal "worker", @configuration.job_queues.find_by_name("worker").name
@@ -558,6 +564,14 @@ class HireFire::ConfigurationTest < Minitest::Test
   def test_canonical_name_preserves_first_seen_casing
     @configuration.dyno(:Web) { 1 }
     assert_equal "Web", @configuration.job_queues.find_by_name("Web").name
+  end
+
+  def test_a_fork_reset_forgets_the_requests_that_ran_in_the_parent
+    Timecop.freeze(Time.at(1000)) { @configuration.requests.start(1) }
+
+    @configuration.reset_after_fork
+
+    assert_nil @configuration.requests.open_until
   end
 
   def test_reset_after_fork_clears_always_on_sources

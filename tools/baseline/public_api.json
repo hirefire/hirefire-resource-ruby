@@ -126,7 +126,7 @@
     "#renew()",
     "#report()",
     "#sample()",
-    "#sample_thread()",
+    "#sampler_running?()",
     "#start()"
   ],
   "HireFire::Env": [

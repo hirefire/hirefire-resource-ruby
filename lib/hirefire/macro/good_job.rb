@@ -8,10 +8,10 @@ require_relative "deprecated/good_job"
 module HireFire
   module Macro
     module GoodJob
+      extend HireFire::Macro::Deprecated::GoodJob
       extend HireFire::Macro::Utility
       extend HireFire::Macro::Helpers::ActiveRecordConnection
       extend HireFire::Plan::Hooks
-      extend HireFire::Macro::Deprecated::GoodJob
       extend self
 
       PLAN_OPTION_SCHEMA = {

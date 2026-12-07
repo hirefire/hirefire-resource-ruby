@@ -23,7 +23,7 @@ class HireFire::PublicSurfaceTest < Minitest::Test
         [HireFire, :Web],
         [HireFire, :Worker],
         [HireFire, :Utility],
-        [HireFire::Macro, :Helpers],
+        [HireFire::Macro::Helpers, :GoodJob],
         [HireFire::Macro::Bunny, :ConnectionError],
         [HireFire::Configuration, :LogQueueMetricsUnsupportedError]
       ]
@@ -35,8 +35,7 @@ class HireFire::PublicSurfaceTest < Minitest::Test
         middleware: defined?(HireFire::Middleware) == "constant",
         errors: errors.all? { |name| HireFire::Errors.const_defined?(name, false) },
         macros: macros.all? { |name| HireFire::Macro.const_defined?(name, false) },
-        good_job_helper_removed: !HireFire::Macro::Helpers.const_defined?(:GoodJob, false),
-        removed_absent: removed.reject { |mod, name| mod == HireFire::Macro && name == :Helpers }.none? { |mod, name| mod.const_defined?(name, false) },
+        removed_absent: removed.none? { |mod, name| mod.const_defined?(name, false) },
         no_threads: Thread.list.none? { |thread| thread.name.to_s.start_with?("hirefire-") },
         unconfigured: HireFire.instance_variable_get(:@configuration).nil?
       }

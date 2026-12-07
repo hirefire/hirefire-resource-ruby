@@ -1,8 +1,12 @@
+# frozen_string_literal: true
+
+require_relative "boot"
+
 require "active_job/railtie"
 require "active_record/railtie"
 require "delayed_job"
 
-class RailsDelayedJob4Application < Rails::Application
+class RailsDelayedJobActiveRecord4Application < Rails::Application
   config.load_defaults 8.0
   config.root = File.expand_path("../..", __FILE__)
   config.eager_load = false

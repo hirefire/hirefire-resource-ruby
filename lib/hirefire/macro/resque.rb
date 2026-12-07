@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "time"
+require_relative "../errors/job_queue_latency_unsupported"
 require_relative "../plan/hooks"
 require_relative "../plan/size_only"
 require_relative "../utility"
@@ -19,7 +20,6 @@ module HireFire
       WALK_BATCH = 1_000
       WALK_JOB_BUDGET = 50_000
       WALK_TIME_BUDGET = 2.0
-
       PLAN_OPTION_SCHEMA = {
         Strategy::JQS => {
           "skip_working" => :boolean

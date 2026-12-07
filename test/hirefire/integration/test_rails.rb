@@ -24,6 +24,10 @@ module HireFire
         get "/", to: ->(_env) { [200, {}, ["Hello"]] }
       end
 
+      BOOT_RESULT = <<~'RUBY'
+        "#{started ? "started" : "not started"} with #{HireFire.configuration.logger.equal?(::Rails.logger) ? "the Rails logger" : "its own logger"}"
+      RUBY
+
       def app
         Application
       end
@@ -117,9 +121,17 @@ module HireFire
         assert_equal "not started with the Rails logger", railtie_boot({"DYNO" => "run.4821"}, "", configure)
       end
 
-      BOOT_RESULT = <<~'RUBY'
-        "#{started ? "started" : "not started"} with #{HireFire.configuration.logger.equal?(::Rails.logger) ? "the Rails logger" : "its own logger"}"
-      RUBY
+      def test_pass_through_without_token_does_not_sample
+        ENV["DYNO"] = "web.1"
+
+        Timecop.freeze Time.at(1_700_000_001) do
+          response = Rack::MockRequest.new(app).get("/", "HTTP_X_REQUEST_START" => "1700000000000")
+          assert_equal 200, response.status
+          assert_empty HireFire.configuration.buffer.flush
+        end
+      end
+
+      private
 
       def railtie_boot(identity, before_load = "", before_initialize = "", result = BOOT_RESULT)
         defaults = "#{Rails::VERSION::MAJOR}.#{Rails::VERSION::MINOR}"
@@ -148,16 +160,6 @@ module HireFire
           RailtieBootApp.initialize!
           (#{result}).to_s
         RUBY
-      end
-
-      def test_pass_through_without_token_does_not_sample
-        ENV["DYNO"] = "web.1"
-
-        Timecop.freeze Time.at(1_700_000_001) do
-          response = Rack::MockRequest.new(app).get("/", "HTTP_X_REQUEST_START" => "1700000000000")
-          assert_equal 200, response.status
-          assert_empty HireFire.configuration.buffer.flush
-        end
       end
     end
   end

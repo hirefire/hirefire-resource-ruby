@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/child_process"
 
 class HireFire::Macro::UtilityTest < Minitest::Test
+  include ChildProcess
   include HireFire::Macro::Utility
 
   def test_normalizes_symbols_and_strings_to_a_string_set
@@ -58,19 +60,19 @@ class HireFire::Macro::UtilityTest < Minitest::Test
   end
 
   def test_adapter_loads_utility_without_gem_entrypoint
-    lib = File.expand_path("../../lib", __dir__)
-    script = <<~RUBY
-      $LOAD_PATH.unshift #{lib.inspect}
+    result = ruby_child(<<~RUBY)
       require "hirefire/macro/solid_queue"
-      abort("Utility missing") unless defined?(HireFire::Macro::Utility)
+      raise "Utility missing" unless defined?(HireFire::Macro::Utility)
+
       begin
         HireFire::Macro::SolidQueue.job_queue_size("default")
       rescue NameError => e
-        abort(e.full_message) if e.message.match?(/Utility|normalize_queues/)
+        raise e if e.message.match?(/Utility|normalize_queues/)
       end
+
+      "ok"
     RUBY
 
-    output = IO.popen(["ruby", "-e", script], err: [:child, :out], &:read)
-    assert_equal 0, $?.exitstatus, output
+    assert_equal "ok", result
   end
 end

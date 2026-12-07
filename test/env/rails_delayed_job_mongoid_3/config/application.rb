@@ -1,7 +1,10 @@
+# frozen_string_literal: true
+
 require_relative "boot"
 
-require "action_controller/railtie"
-require "action_mailer/railtie"
+require "active_job/railtie"
+require "mongoid"
+require "delayed_job"
 
 class RailsDelayedJobMongoid3Application < Rails::Application
   config.load_defaults 8.0

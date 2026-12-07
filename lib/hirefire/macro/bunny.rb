@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../errors/job_queue_latency_unsupported"
 require_relative "../plan/hooks"
 require_relative "../plan/size_only"
 require_relative "../utility"

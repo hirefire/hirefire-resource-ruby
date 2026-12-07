@@ -464,6 +464,32 @@ class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
     3.times { assert_equal 0, Macro.job_queue_working(:default) }
   end
 
+  def test_read_working_jobs_enforces_time_and_member_budgets_during_workset_iteration
+    Cache.stubs(:working_map_size).returns(2)
+    workset = Sidekiq::WorkSet.new
+    Sidekiq::WorkSet.stubs(:new).returns(workset)
+
+    HireFire::Clock.stubs(:monotonic).returns(100.0, 100.1, 100.1 + Cache::WALK_TIME_BUDGET)
+    workset.stubs(:each).yields("p1", "t1", {"queue" => "default", "run_at" => 1})
+    assert_raises(HireFire::Errors::SampleIncompleteError) { Macro.job_queue_working(:default) }
+
+    Cache.begin_sample!
+    HireFire::Clock.stubs(:monotonic).returns(100.0)
+    original_budget = Cache::WORKING_MEMBER_BUDGET
+    Cache.send(:remove_const, :WORKING_MEMBER_BUDGET)
+    Cache.const_set(:WORKING_MEMBER_BUDGET, 1)
+    workset.stubs(:each).multiple_yields(
+      ["p1", "t1", {"queue" => "default", "run_at" => 1}],
+      ["p1", "t2", {"queue" => "default", "run_at" => 1}]
+    )
+    assert_raises(HireFire::Errors::SampleIncompleteError) { Macro.job_queue_working(:default) }
+  ensure
+    if original_budget
+      Cache.send(:remove_const, :WORKING_MEMBER_BUDGET)
+      Cache.const_set(:WORKING_MEMBER_BUDGET, original_budget)
+    end
+  end
+
   def test_the_running_jobs_are_read_on_every_call_outside_a_round
     Cache.end_sample!
     Sidekiq::WorkSet.any_instance.expects(:each).twice

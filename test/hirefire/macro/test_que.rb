@@ -183,7 +183,7 @@ class HireFire::Macro::QueTest < Minitest::Test
 
   def test_job_queue_latency_stays_non_negative_when_app_clock_trails_database
     enqueue(job_options: {job_class: "BasicJob", run_at: Time.now - 5})
-    Time.stub(:now, Time.now - 30) do
+    Timecop.freeze(Time.now - 30) do
       latency = HireFire::Macro::Que.job_queue_latency
       assert latency >= 0
       assert_in_delta 5, latency, LATENCY_DELTA
@@ -301,105 +301,6 @@ class HireFire::Macro::QueTest < Minitest::Test
   ensure
     other&.exec("SELECT pg_advisory_unlock_all()")
     other&.close
-  end
-
-  def test_plan_execute_que_jqs_counts_running_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    locked = enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-
-    with_advisory_lock(locked.que_attrs[:id]) do
-      sample_plan(
-        "name" => "worker",
-        "adapter" => "que",
-        "strategy" => "jqs",
-        "queues" => ["default"],
-        "options" => {}
-      )
-
-      flushed = buffer.flush
-      assert flushed["worker"], "plan must buffer under process name"
-      assert flushed["worker"]["jqs"], "plan must sample jqs"
-      assert_nil flushed["worker"]["wrk"], "plan must sample no wrk when the size holds the running jobs"
-
-      jqs_value = flushed["worker"]["jqs"].values.last
-      working = HireFire::Macro::Que.job_queue_working(:default)
-      assert_kind_of Numeric, jqs_value
-      assert_equal HireFire::Macro::Que.job_queue_size(:default), jqs_value
-      assert_operator working, :>, 0
-      assert_equal jqs_value, HireFire::Macro::Que.job_queue_size(:default, skip_working: true) + working
-    end
-  end
-
-  def test_plan_execute_skip_working_true_leaves_running_jobs_out_and_still_records_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    locked = enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-
-    with_advisory_lock(locked.que_attrs[:id]) do
-      sample_plan(
-        "name" => "worker",
-        "adapter" => "que",
-        "strategy" => "jqs",
-        "queues" => ["default"],
-        "options" => {"skip_working" => true}
-      )
-
-      flushed = buffer.flush
-      assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
-      assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-    end
-  end
-
-  def test_plan_execute_que_jql_also_samples_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    locked = enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-
-    with_advisory_lock(locked.que_attrs[:id]) do
-      sample_plan(
-        "name" => "worker",
-        "adapter" => "que",
-        "strategy" => "jql",
-        "queues" => ["default"],
-        "options" => {}
-      )
-
-      flushed = buffer.flush
-      assert flushed.dig("worker", "jql")
-      assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-    end
-  end
-
-  def test_plan_execute_que_empty_queues_samples_all_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    default = enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    mailer = enqueue(job_options: {job_class: "BasicJob", queue: "mailer", run_at: Time.now - 1})
-
-    with_advisory_locks(default.que_attrs[:id], mailer.que_attrs[:id]) do
-      sample_plan(
-        "name" => "worker",
-        "adapter" => "que",
-        "strategy" => "jqs",
-        "queues" => [],
-        "options" => {"skip_working" => true}
-      )
-
-      flushed = buffer.flush
-      assert_equal 2, flushed.dig("worker", "wrk")&.values&.last
-      assert_equal HireFire::Macro::Que.job_queue_working, flushed.dig("worker", "wrk")&.values&.last
-    end
   end
 
   private

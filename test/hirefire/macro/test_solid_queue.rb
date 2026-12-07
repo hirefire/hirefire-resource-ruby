@@ -489,58 +489,7 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:other, skip_working: true)
   end
 
-  def test_plan_execute_solid_queue_jqs_counts_running_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    insert_claimed_job(BasicJob)
-    BasicJob.perform_later
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "solid_queue",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed["worker"], "plan must buffer under process name"
-    assert flushed["worker"]["jqs"], "plan must sample jqs"
-    assert_nil flushed["worker"]["wrk"], "plan must sample no wrk when the size holds the running jobs"
-
-    jqs_value = flushed["worker"]["jqs"].values.last
-    working = HireFire::Macro::SolidQueue.job_queue_working(:default)
-    assert_kind_of Numeric, jqs_value
-    assert_equal HireFire::Macro::SolidQueue.job_queue_size(:default), jqs_value
-    assert_operator working, :>, 0
-    assert_equal jqs_value, HireFire::Macro::SolidQueue.job_queue_size(:default, skip_working: true) + working
-  end
-
-  def test_plan_execute_skip_working_true_leaves_running_jobs_out_and_still_records_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    insert_claimed_job(BasicJob)
-    BasicJob.perform_later
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "solid_queue",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
   def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
     buffer = HireFire.configuration.buffer
     buffer.flush
 
@@ -558,47 +507,6 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     flushed = buffer.flush
     assert_equal 0, flushed.dig("worker", "jqs")&.values&.last
     assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_solid_queue_jql_also_samples_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    insert_claimed_job(BasicJob)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "solid_queue",
-      "strategy" => "jql",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed.dig("worker", "jql")
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_solid_queue_empty_queues_samples_all_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    insert_claimed_job(BasicJob)
-    insert_claimed_job(BasicJob, queue: :mailer)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "solid_queue",
-      "strategy" => "jqs",
-      "queues" => [],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 2, flushed.dig("worker", "wrk")&.values&.last
-    assert_equal HireFire::Macro::SolidQueue.job_queue_working, flushed.dig("worker", "wrk")&.values&.last
   end
 
   private

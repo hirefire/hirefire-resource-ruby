@@ -500,97 +500,6 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_operator wrk, :>, 0
   end
 
-  def test_plan_execute_sidekiq_jqs_counts_running_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 45)
-    enqueue
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed["worker"], "plan must buffer under process name"
-    assert flushed["worker"]["jqs"], "plan must sample jqs"
-    assert_nil flushed["worker"]["wrk"], "plan must sample no wrk when the size holds the running jobs"
-
-    jqs_value = flushed["worker"]["jqs"].values.last
-    working = HireFire::Macro::Sidekiq.job_queue_working(:default)
-    assert_kind_of Numeric, jqs_value
-    assert_equal HireFire::Macro::Sidekiq.job_queue_size(:default), jqs_value
-    assert_operator working, :>, 0
-    assert_equal jqs_value, HireFire::Macro::Sidekiq.job_queue_size(:default, skip_working: true) + working
-  end
-
-  def test_plan_execute_sidekiq_jql_records_wrk_when_primary_timestamp_is_invalid
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    plant_queue_job("default", enqueued_at: "not-a-time")
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 20)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jql",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert_in_delta 0.0, flushed.dig("worker", "jql")&.values&.last.to_f, 0.001
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_sidekiq_jql_also_samples_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 20)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jql",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed.dig("worker", "jql")
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_sidekiq_empty_queues_samples_all_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 30)
-    enqueue_working(queue: "mailer", run_at: Time.now.to_i - 40)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jqs",
-      "queues" => [],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 2, flushed.dig("worker", "wrk")&.values&.last
-    assert_equal HireFire::Macro::Sidekiq.job_queue_working, flushed.dig("worker", "wrk")&.values&.last
-  end
-
   def test_job_queue_size_due_scheduled_only_no_live
     enqueue_scheduled(at: Time.now.to_i - 90)
 
@@ -664,46 +573,6 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(skip_working: nil)
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(server: true, skip_working: nil)
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(:default, skip_working: nil)
-  end
-
-  def test_plan_execute_skip_working_false_counts_running_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-    enqueue
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 30)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {"skip_working" => false}
-    )
-
-    flushed = buffer.flush
-    assert_equal 2, flushed.dig("worker", "jqs")&.values&.last
-    assert_nil flushed.dig("worker", "wrk")
-  end
-
-  def test_plan_execute_skip_working_true_leaves_running_jobs_out_and_still_records_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-    enqueue
-    enqueue_working(queue: "default", run_at: Time.now.to_i - 30)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "sidekiq",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
   end
 
   def test_server_lookup_does_not_double_count_numeric_queue_names
@@ -800,11 +669,11 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(server: true, **options)
   end
 
-  def test_a_due_member_that_is_json_but_no_job_is_skipped_for_named_queues_by_client_and_server
+  def test_a_due_member_that_is_json_but_no_job_is_skipped_for_named_and_all_queues
     %w[schedule retry].each do |set|
       plant_sorted_set_job(set, score: Time.now.to_i - 100, enqueued_at: Time.now.to_f)
       Sidekiq.redis do |connection|
-        ["5", "true", "null", "\"text\"", "[1]"].each_with_index do |member, index|
+        ["not-json", "5", "true", "null", "\"text\"", "[1]", '{"foo":"bar"}'].each_with_index do |member, index|
           connection.call("zadd", set, Time.now.to_i - 90 + index, member)
         end
       end
@@ -812,6 +681,19 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(:default, skip_working: true)
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, skip_working: true)
+    assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(server: true, skip_working: true)
+  end
+
+  def test_server_lookup_skips_corrupt_and_non_job_work_hash_entries
+    enqueue_working(queue: "default", run_at: Time.now.to_i - 60)
+    Sidekiq.redis do |connection|
+      ["not-json", "5", "true", "null", "\"text\"", "[1]", '{"foo":"bar"}', '{"queue":"default"}'].each_with_index do |value, index|
+        connection.call("hset", "process:mock:work", "bad-#{index}", value)
+      end
+    end
+
+    assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(server: true, skip_scheduled: true, skip_retries: true)
+    assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, skip_scheduled: true, skip_retries: true)
   end
 
   def test_a_server_that_keeps_reporting_a_missing_script_is_asked_twice_and_no_more

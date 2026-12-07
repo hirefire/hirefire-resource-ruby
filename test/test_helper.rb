@@ -20,17 +20,14 @@ Bundler.require(:default)
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "hirefire-resource"
 
-HireFire.singleton_class.prepend(Module.new do
-  def configure(...)
-    super.tap do
-      if HireFire.configuration.using_default_logger?
-        HireFire.configuration.logger = Logger.new(File::NULL)
-      end
-    end
-  end
+NULL_LOGGER = Logger.new(File::NULL)
 
-  def reset(...)
-    super.tap { HireFire.configuration.logger = Logger.new(File::NULL) }
+HireFire.singleton_class.prepend(Module.new do
+  def configuration
+    fresh = @configuration.nil?
+    super.tap do |config|
+      config.logger = NULL_LOGGER if fresh && config.using_default_logger?
+    end
   end
 end)
 
@@ -69,7 +66,7 @@ class Minitest::Test
   ].freeze
 
   def silence_hirefire_logger
-    HireFire.configuration.logger = Logger.new(File::NULL)
+    HireFire.configuration.logger = NULL_LOGGER
   end
 
   def setup
@@ -78,7 +75,6 @@ class Minitest::Test
     ENV["HIREFIRE_VERBOSE"] = nil
     IDENTITY_ENV.each { |key| ENV[key] = nil }
     HireFire.reset
-    silence_hirefire_logger
     super
   end
 
@@ -114,10 +110,10 @@ class Minitest::Test
     end
   end
 
-  def with_plan_adapters(adapters)
+  def with_plan_adapters(adapters, replace = false)
     original = HireFire::Plan::ADAPTERS
     HireFire::Plan.send(:remove_const, :ADAPTERS)
-    HireFire::Plan.const_set(:ADAPTERS, original.merge(adapters))
+    HireFire::Plan.const_set(:ADAPTERS, replace ? adapters : original.merge(adapters))
     yield
   ensure
     HireFire::Plan.send(:remove_const, :ADAPTERS)

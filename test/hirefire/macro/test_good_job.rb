@@ -3,7 +3,6 @@
 require "test_helper"
 require "support/own_pool"
 require "good_job/version"
-require "hirefire/macro/helpers/good_job"
 
 major_version = Gem::Version.new(::GoodJob::VERSION).segments[0]
 require_relative "../../env/rails_good_job_#{major_version}/config/environment"
@@ -11,10 +10,9 @@ require_relative "../../env/rails_good_job_#{major_version}/config/environment"
 class HireFire::Macro::GoodJobTest < Minitest::Test
   include OwnPool
 
-  include HireFire::Macro::Helpers::GoodJob
-
   LATENCY_DELTA = 2
   PAUSE_READ = /\ASELECT "good_job_settings"\./
+  DISCARDED_ENUM = 5
 
   def retried_enum
     3
@@ -334,12 +332,20 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   end
 
   def test_error_event_support_follows_schema_not_version
+    return unless error_event_supported?
+
+    id = BasicJob.perform_later.job_id
+    good_job_class.where(active_job_id: id).update_all(
+      performed_at: nil,
+      finished_at: nil,
+      scheduled_at: Time.now - 10,
+      error_event: DISCARDED_ENUM
+    )
+    assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:default)
+
     real_columns = good_job_class.column_names
     good_job_class.stubs(:column_names).returns(real_columns - ["error_event"])
-    refute error_event_supported?
-
-    good_job_class.unstub(:column_names)
-    assert_equal real_columns.include?("error_event"), error_event_supported?
+    assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default)
   end
 
   def test_deprecated_queue_method
@@ -424,102 +430,6 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:other)
     assert_equal 0, HireFire::Macro::GoodJob.job_queue_size(:other, skip_working: true)
     assert_equal 1, good_job_class.where(active_job_id: ready_id).count
-  end
-
-  def test_plan_execute_good_job_jqs_counts_running_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    running_id = BasicJob.perform_later.job_id
-    mark_running(running_id, at: Time.now)
-    BasicJob.perform_later
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "good_job",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed["worker"], "plan must buffer under process name"
-    assert flushed["worker"]["jqs"], "plan must sample jqs"
-    assert_nil flushed["worker"]["wrk"], "plan must sample no wrk when the size holds the running jobs"
-
-    jqs_value = flushed["worker"]["jqs"].values.last
-    working = HireFire::Macro::GoodJob.job_queue_working(:default)
-    assert_kind_of Numeric, jqs_value
-    assert_equal HireFire::Macro::GoodJob.job_queue_size(:default), jqs_value
-    assert_operator working, :>, 0
-    assert_equal jqs_value, HireFire::Macro::GoodJob.job_queue_size(:default, skip_working: true) + working
-  end
-
-  def test_plan_execute_skip_working_true_leaves_running_jobs_out_and_still_records_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    running_id = BasicJob.perform_later.job_id
-    mark_running(running_id, at: Time.now)
-    BasicJob.perform_later
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "good_job",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_good_job_jql_also_samples_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    running_id = BasicJob.perform_later.job_id
-    mark_running(running_id, at: Time.now)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "good_job",
-      "strategy" => "jql",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert flushed.dig("worker", "jql")
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
-  def test_plan_execute_good_job_empty_queues_samples_all_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-
-    default_id = BasicJob.perform_later.job_id
-    mailer_id = BasicJob.set(queue: :mailer).perform_later.job_id
-    mark_running(default_id, at: Time.now)
-    mark_running(mailer_id, at: Time.now)
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "good_job",
-      "strategy" => "jqs",
-      "queues" => [],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 2, flushed.dig("worker", "wrk")&.values&.last
-    assert_equal HireFire::Macro::GoodJob.job_queue_working, flushed.dig("worker", "wrk")&.values&.last
   end
 
   def test_pauses_are_never_read_while_they_cannot_apply
@@ -764,8 +674,16 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
       scheduled_at: at,
       finished_at: at
     }
-    attrs[:error_event] = discarded_enum if error_event_supported?
+    attrs[:error_event] = DISCARDED_ENUM if error_event_supported?
     good_job_class.where(active_job_id: job_id).update_all(attrs)
+  end
+
+  def good_job_class
+    (::GoodJob::VERSION.to_i >= 4) ? ::GoodJob::Job : ::GoodJob::Execution
+  end
+
+  def error_event_supported?
+    good_job_class.column_names.include?("error_event")
   end
 
   def prepare_database

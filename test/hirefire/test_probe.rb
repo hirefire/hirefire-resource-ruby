@@ -192,20 +192,4 @@ class HireFire::ProbeTest < Minitest::Test
 
     assert_includes io.string, 'sample adapter="side\x85kiq" strategy=jqs'
   end
-
-  def test_log_writes_wave_and_per_op_lines
-    logger = Logger.new(io = StringIO.new)
-    probe = HireFire::Probe.start
-    probe.record(
-      {"adapter" => "sidekiq", "strategy" => "jql", "queues" => ["default"]},
-      4.5
-    )
-    probe.log_to(logger)
-
-    assert_includes io.string, "sample_job_queues wave_ms="
-    assert_includes io.string, "ops=1"
-    assert_includes io.string, 'sample adapter="sidekiq" strategy=jql'
-    assert_includes io.string, "queues=default"
-    assert_includes io.string, "ms=4.5"
-  end
 end

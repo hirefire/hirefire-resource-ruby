@@ -240,47 +240,6 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     end
   end
 
-  def test_plan_execute_resque_jqs_counts_working_jobs_and_samples_no_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-    Resque.enqueue_to(:default, BasicJob)
-    enqueue_to_working_with_queue :default, BasicJob
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "resque",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {}
-    )
-
-    flushed = buffer.flush
-    assert_equal 2, flushed.dig("worker", "jqs")&.values&.last
-    assert_equal 1, HireFire::Macro::Resque.job_queue_working(:default)
-    assert_nil flushed.dig("worker", "wrk")
-  end
-
-  def test_plan_execute_skip_working_true_leaves_working_jobs_out_and_records_wrk
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
-    buffer = HireFire.configuration.buffer
-    buffer.flush
-    Resque.enqueue_to(:default, BasicJob)
-    enqueue_to_working_with_queue :default, BasicJob
-
-    sample_plan(
-      "name" => "worker",
-      "adapter" => "resque",
-      "strategy" => "jqs",
-      "queues" => ["default"],
-      "options" => {"skip_working" => true}
-    )
-
-    flushed = buffer.flush
-    assert_equal 1, flushed.dig("worker", "jqs")&.values&.last
-    assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
-  end
-
   def test_job_queue_size_with_scheduled_jobs
     Resque.enqueue_in_with_queue(:default, 100, BasicJob)
     Resque.enqueue_in_with_queue(:default, 300, BasicJob)

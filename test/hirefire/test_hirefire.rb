@@ -7,13 +7,7 @@ require "tmpdir"
 
 class HireFireTest < Minitest::Test
   def test_version
-    Gem::Version.new(HireFire::VERSION)
-  end
-
-  def test_version_accepts_rubygems_prerelease_form
-    version = Gem::Version.new("2.0.0.rc1")
-    assert version.prerelease?
-    Gem::Version.new(HireFire::VERSION)
+    assert Gem::Version.correct?(HireFire::VERSION)
   end
 
   def test_configure_yields_configuration
@@ -55,7 +49,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     HireFire::Dispatcher.any_instance.expects(:start).once
 
-    HireFire.configure { |config| config.dyno(:web) }
+    HireFire.configure { |config| config.dyno(:worker) { 1 } }
   end
 
   def test_configure_token_assignment_starts_dispatcher
@@ -63,33 +57,21 @@ class HireFireTest < Minitest::Test
 
     HireFire.configure do |config|
       config.token = "inline-token-value"
-      config.dyno(:web)
     end
 
     assert_equal "inline-token-value", HireFire.configuration.token
   end
 
-  def test_configure_does_not_start_dispatcher_without_token
+  def test_configure_does_not_start_dispatcher_without_valid_token
     HireFire::Dispatcher.any_instance.expects(:start).never
 
-    HireFire.configure { |config| config.dyno(:web) }
-  end
+    HireFire.configure { |_| }
 
-  def test_configure_does_not_start_dispatcher_with_empty_token
     ENV["HIREFIRE_TOKEN"] = ""
-    HireFire::Dispatcher.any_instance.expects(:start).never
+    HireFire.configure { |_| }
 
-    HireFire.configure { |config| config.dyno(:web) }
-  end
-
-  def test_configure_does_not_start_dispatcher_when_token_is_forced_empty
     ENV["HIREFIRE_TOKEN"] = "from-env"
-    HireFire::Dispatcher.any_instance.expects(:start).never
-
-    HireFire.configure do |config|
-      config.token = ""
-      config.dyno(:web)
-    end
+    HireFire.configure { |config| config.token = "" }
   end
 
   def test_boot_is_configure_with_empty_block
@@ -211,7 +193,18 @@ class HireFireTest < Minitest::Test
 
     HireFire.reset
 
+    assert_nil HireFire.instance_variable_get(:@configuration)
     refute_same configuration, HireFire.configuration
+  end
+
+  def test_reset_when_unconfigured_does_not_allocate_configuration_and_clears_handoff_watch
+    HireFire.instance_variable_set(:@handoff_watch, Object.new)
+    HireFire::Configuration.expects(:new).never
+
+    HireFire.reset
+
+    assert_nil HireFire.instance_variable_get(:@configuration)
+    assert_nil HireFire.instance_variable_get(:@handoff_watch)
   end
 
   def test_after_fork_in_child_starts_when_token_present

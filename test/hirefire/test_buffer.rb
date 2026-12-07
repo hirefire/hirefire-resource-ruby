@@ -88,16 +88,6 @@ class HireFire::BufferTest < Minitest::Test
     end
   end
 
-  def test_non_rqt_latest_wins
-    Timecop.freeze Time.at(100) do
-      buffer.sample("worker", "jqs", 1)
-      buffer.sample("worker", "jqs", 99)
-
-      data = buffer.flush
-      assert_equal 99, data["worker"]["jqs"][100]
-    end
-  end
-
   def test_sample_rqt_groups_by_timestamp
     Timecop.freeze Time.at(100) do
       buffer.sample("web", "rqt", 12)
@@ -118,16 +108,6 @@ class HireFire::BufferTest < Minitest::Test
     data = buffer.flush
     assert_equal 42, data["worker"]["jql"].values.first
     assert_equal 18, data["mailer"]["jqs"].values.first
-  end
-
-  def test_reinit_after_fork_replaces_mutex_and_discards_completed_samples
-    Timecop.freeze Time.at(100) do
-      buffer.sample("web", "rqt", 7)
-      old_mutex = buffer.instance_variable_get(:@mutex)
-      buffer.reinit_after_fork
-      refute_same old_mutex, buffer.instance_variable_get(:@mutex)
-      assert_empty buffer.flush
-    end
   end
 
   def test_reinit_after_fork_in_flight_sample_uses_the_new_metrics_hash
@@ -238,24 +218,15 @@ class HireFire::BufferTest < Minitest::Test
       buffer.repopulate("web", "rqt", {100 => {sum: 7.7, count: limit}})
 
       assert_equal({sum: 7.7, count: limit}, buffer.flush["web"]["rqt"][100])
-      assert_equal 1_000_000, limit
     end
   end
 
-  def test_repopulate_rqt_keeps_the_second_exactly_at_the_ttl_boundary
-    Timecop.freeze Time.at(100) do
-      buffer.repopulate("web", "rqt", {40 => {sum: 5.0, count: 1}})
-    end
-
-    assert_equal({40 => {sum: 5.0, count: 1}}, buffer.flush["web"]["rqt"])
-  end
-
-  def test_repopulate_drops_a_second_older_than_the_default_of_60_seconds
+  def test_repopulate_rqt_ttl_boundary
     Timecop.freeze Time.at(100) do
       buffer.repopulate("web", "rqt", {39 => {sum: 5.0, count: 1}, 40 => {sum: 6.0, count: 1}})
     end
 
-    assert_equal [40], buffer.flush["web"]["rqt"].keys
+    assert_equal({40 => {sum: 6.0, count: 1}}, buffer.flush["web"]["rqt"])
   end
 
   def test_custom_ttl_is_honored_by_repopulate

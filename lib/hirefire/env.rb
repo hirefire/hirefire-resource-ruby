@@ -2,11 +2,13 @@
 
 module HireFire
   module Env
-    def self.[](name)
+    extend self
+
+    def [](name)
       clean(ENV[name])
     end
 
-    def self.clean(value)
+    def clean(value)
       text = value.to_s.b.force_encoding(Encoding::UTF_8).scrub.strip
       text unless text.empty?
     end

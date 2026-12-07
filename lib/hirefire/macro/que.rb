@@ -46,7 +46,7 @@ module HireFire
       def job_queue_size(*queues, skip_working: false)
         queues = normalize_queues(queues, allow_empty: true)
         query = <<~SQL
-          SELECT COUNT(*) AS job_queue_size
+          SELECT COUNT(*) AS count
           FROM que_jobs
           WHERE run_at <= NOW()
           AND finished_at IS NULL
@@ -55,13 +55,13 @@ module HireFire
           #{filter_by_queues_if_any(queues)}
         SQL
 
-        query_job_queue_size(query, queues)
+        query_count(query, queues)
       end
 
       def job_queue_working(*queues)
         queues = normalize_queues(queues, allow_empty: true)
         query = <<~SQL
-          SELECT COUNT(*) AS job_queue_working
+          SELECT COUNT(*) AS count
           FROM que_jobs
           WHERE finished_at IS NULL
           AND expired_at IS NULL
@@ -69,7 +69,7 @@ module HireFire
           #{filter_by_queues_if_any(queues)}
         SQL
 
-        query_job_queue_working(query, queues)
+        query_count(query, queues)
       end
 
       private
@@ -100,12 +100,8 @@ module HireFire
         result ? result[:latency].to_f : 0.0
       end
 
-      def query_job_queue_size(query, queues)
-        ::Que.execute(query, queues.to_a).first.fetch(:job_queue_size).to_i
-      end
-
-      def query_job_queue_working(query, queues)
-        ::Que.execute(query, queues.to_a).first.fetch(:job_queue_working).to_i
+      def query_count(query, queues)
+        ::Que.execute(query, queues.to_a).first.fetch(:count).to_i
       end
 
       def filter_by_queues_if_any(queues)

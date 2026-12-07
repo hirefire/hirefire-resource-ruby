@@ -3,7 +3,6 @@
 require_relative "helpers/active_record_connection"
 require_relative "../plan/hooks"
 require_relative "../utility"
-require_relative "helpers/good_job"
 require_relative "deprecated/good_job"
 
 module HireFire
@@ -12,7 +11,6 @@ module HireFire
       extend HireFire::Macro::Utility
       extend HireFire::Macro::Helpers::ActiveRecordConnection
       extend HireFire::Plan::Hooks
-      extend HireFire::Macro::Helpers::GoodJob
       extend HireFire::Macro::Deprecated::GoodJob
       extend self
 
@@ -24,6 +22,8 @@ module HireFire
 
       SKIP_LOCKED_CLAIM = "lock_type = 1 AND locked_by_id IS NOT NULL"
       NO_SKIP_LOCKED_CLAIM = "lock_type IS DISTINCT FROM 1 OR locked_by_id IS NULL"
+      DISCARDED_ENUM = 5
+      private_constant :DISCARDED_ENUM
 
       def library_loaded?
         !!defined?(::GoodJob)
@@ -69,6 +69,7 @@ module HireFire
 
       def after_sample_job_queues(_token = nil)
         @round = false
+        @round_paused = nil
       end
 
       def reinit_after_fork
@@ -104,7 +105,7 @@ module HireFire
 
       def ready_jobs(queues, paused:)
         query = waiting_jobs(queues, paused:).where(performed_at: nil)
-        query = query.where.not(error_event: discarded_enum).or(query.where(error_event: nil)) if error_event_supported?
+        query = query.where.not(error_event: DISCARDED_ENUM).or(query.where(error_event: nil)) if error_event_supported?
         query.where("scheduled_at <= ?", Time.now).or(query.where(scheduled_at: nil))
       end
 
@@ -122,6 +123,18 @@ module HireFire
       def interrupted_jobs(queues, paused:)
         unlocked = waiting_jobs(queues, paused:).where.not(performed_at: nil).advisory_unlocked
         lock_type_supported? ? unlocked.where(NO_SKIP_LOCKED_CLAIM) : unlocked
+      end
+
+      def good_job_class
+        (::GoodJob::VERSION.to_i >= 4) ? ::GoodJob::Job : ::GoodJob::Execution
+      end
+
+      def error_event_supported?
+        good_job_class.column_names.include?("error_event")
+      end
+
+      def lock_type_supported?
+        good_job_class.column_names.include?("lock_type")
       end
     end
   end

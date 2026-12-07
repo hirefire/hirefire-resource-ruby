@@ -15,11 +15,6 @@ module HireFire
       extend HireFire::Errors::JobQueueLatencyUnsupported
       extend self
 
-      # Takes what Bunny reports about a connection from its reader thread,
-      # and keeps none of it: the macro asks a connection whether it is open
-      # before every sample. Without it, Bunny 2 raises a lost connection
-      # into the thread that opened it, at whatever that thread does then.
-      # It goes to Bunny beside SAMPLE_CONNECTION_OPTIONS, which holds values.
       module SessionErrors
         extend self
 
@@ -42,10 +37,6 @@ module HireFire
       end
       private_constant :SessionErrors
 
-      # The macro replaces a connection that is no longer open, so Bunny
-      # recovers none: not after a network failure, and not after a close
-      # that the broker sent, which Bunny recovers from by a setting of
-      # its own.
       SAMPLE_CONNECTION_OPTIONS = {
         connection_timeout: 5,
         continuation_timeout: 5_000,

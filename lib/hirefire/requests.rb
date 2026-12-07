@@ -13,11 +13,7 @@ module HireFire
     end
 
     def initialize
-      @mutex = Mutex.new
-      @running = 0
-      @most = 0
-      @capacity = nil
-      @open_second = nil
+      reinit_after_fork
     end
 
     def start(capacity)

@@ -9,7 +9,7 @@ require "tmpdir"
 
 module ChildProcess
   ROOT = File.expand_path("../..", __dir__)
-  INHERITED = %w[BUNDLE_GEMFILE PATH HOME TMPDIR GEM_HOME GEM_PATH RUBYLIB RBENV_VERSION MISE_RUBY_VERSION COVERAGE COVERAGE_DIR].freeze
+  INHERITED = %w[BUNDLE_GEMFILE PATH HOME TMPDIR GEM_HOME GEM_PATH RUBYLIB RBENV_VERSION MISE_RUBY_VERSION COVERAGE].freeze
 
   def ruby_child(code, env = {})
     Dir.mktmpdir("hirefire-child") do |dir|

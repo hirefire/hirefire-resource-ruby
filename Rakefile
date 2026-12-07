@@ -84,8 +84,9 @@ namespace :test do
       coverage = (ENV["COVERAGE"] == "false") ? "false" : "true"
       puts "\n\n# Running #{task_name} tests\n\n"
       paths = test_files_for(task_name).map { |file| File.expand_path("test/hirefire/#{file}") }
-      command = "COVERAGE=#{coverage} COVERAGE_CELL=#{task_name} appraisal #{task_name} ruby -Ilib:test -e '%w[#{paths.join(" ")}].each { |file| require file }'"
-      exit(1) unless system(command)
+      env = {"COVERAGE" => coverage, "COVERAGE_CELL" => task_name}
+      ok = system(env, "bundle", "exec", "appraisal", task_name, "ruby", "-Ilib:test", "-e", "ARGV.each { |file| require file }", *paths)
+      exit(1) unless ok
     end
   end
 end
@@ -98,7 +99,7 @@ task :test do
   end
 end
 
-COVERAGE_FLOOR = {"line" => 98.0, "branch" => 88.0}.freeze
+COVERAGE_FLOOR = {"line" => 98.0, "branch" => 95.0}.freeze
 
 desc "Run tests for all libraries and versions with line and branch coverage, merged over all of them"
 task :coverage do

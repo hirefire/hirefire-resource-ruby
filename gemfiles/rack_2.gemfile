@@ -9,10 +9,8 @@ gem "webmock"
 gem "mocha"
 gem "timecop"
 gem "rack", "~> 2"
-gem "simplecov", require: false
+gem "simplecov", "< 1.3", require: false
 gem "base64"
-gem "minitest", "< 6"
-gem "public_suffix", "< 7"
-gem "erb", "< 5"
+gem "minitest"
 
 gemspec path: "../"

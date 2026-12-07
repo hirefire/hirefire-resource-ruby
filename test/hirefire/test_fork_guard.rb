@@ -4,7 +4,7 @@ require "test_helper"
 require "socket"
 require "timeout"
 
-class ForkGuardTest < Minitest::Test
+class HireFire::ForkGuardTest < Minitest::Test
   def setup
     super
     skip "Process._fork unavailable" unless Process.respond_to?(:_fork)

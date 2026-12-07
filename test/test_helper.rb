@@ -65,10 +65,6 @@ class Minitest::Test
     RENDER_CPU_COUNT
   ].freeze
 
-  def silence_hirefire_logger
-    HireFire.configuration.logger = NULL_LOGGER
-  end
-
   def setup
     ENV["HIREFIRE_TOKEN"] = nil
     ENV["HIREFIRE_DATA_URL"] = nil

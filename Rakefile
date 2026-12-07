@@ -36,7 +36,7 @@ FAMILY_TEST_FILES = {
   ],
   "sidekiq" => [
     "macro/test_sidekiq.rb",
-    "macro/test_sidekiq_due_cache.rb"
+    "macro/sidekiq/test_due_cache.rb"
   ],
   "sinatra" => [
     "integration/test_sinatra.rb"

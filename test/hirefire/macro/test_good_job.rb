@@ -601,7 +601,6 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
 
     def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
       with_pauses do
-        HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
         buffer = HireFire.configuration.buffer
         buffer.flush
         mark_running(BasicJob.perform_later.job_id, at: 1.minute.ago)

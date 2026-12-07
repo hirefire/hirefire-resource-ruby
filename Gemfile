@@ -4,13 +4,11 @@ source "https://rubygems.org"
 
 gemspec
 
-gem "debug"
 gem "rake"
 gem "standardrb"
 gem "webmock"
 gem "mocha"
 gem "timecop"
-gem "rack"
 gem "simplecov", "< 1.3", require: false
 
 gem "base64"

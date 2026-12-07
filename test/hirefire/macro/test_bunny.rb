@@ -187,7 +187,6 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_plan_execute_records_zero_for_a_missing_queue
-    HireFire.configure { |c| c.logger = Logger.new(File::NULL) }
     buffer = HireFire.configuration.buffer
     buffer.flush
 

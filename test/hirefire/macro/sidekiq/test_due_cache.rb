@@ -7,7 +7,7 @@ ENV["REDIS_URL"] ||= "redis://127.0.0.1:#{ENV.fetch("REDIS_PORT", 6379)}/0"
 
 require "sidekiq/api"
 
-class HireFire::Macro::SidekiqDueCacheTest < Minitest::Test
+class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
   LATENCY_DELTA = 2
   Cache = HireFire::Macro::Sidekiq::DueCache
   Macro = HireFire::Macro::Sidekiq

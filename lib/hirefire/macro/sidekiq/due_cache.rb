@@ -92,7 +92,12 @@ module HireFire
             end
 
             jobs = []
-            ::Sidekiq::WorkSet.new.each { |_key, _tid, job| jobs << job }
+            ::Sidekiq::WorkSet.new.each do |_key, _tid, job|
+              jobs << job
+              if jobs.size > WORKING_MEMBER_BUDGET || (Clock.monotonic - started) >= WALK_TIME_BUDGET
+                raise HireFire::Errors::SampleIncompleteError, "Sidekiq working map exceeded budget"
+              end
+            end
             jobs
           end
 

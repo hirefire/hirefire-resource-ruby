@@ -56,6 +56,7 @@ module HireFire
 
       def after_sample_job_queues(_token = nil)
         @round = false
+        @round_paused_queues = nil
       end
 
       def reinit_after_fork

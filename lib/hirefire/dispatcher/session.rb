@@ -48,7 +48,7 @@ module HireFire
       end
 
       def sampler_running?
-        !!@sample_thread&.alive? || predecessor_running?
+        !!@lease_thread&.alive? || !!@sample_thread&.alive? || predecessor_running?
       end
 
       def halt(handoff: false)
@@ -128,7 +128,7 @@ module HireFire
       def lease_loop
         cycle do
           renew
-          ensure_sample_loop if @lease.granted?
+          ensure_sample_loop if sampling?
         end
       ensure
         guard { @lease.close }

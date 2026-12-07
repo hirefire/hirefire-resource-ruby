@@ -33,6 +33,7 @@ module HireFire
 
         @session&.halt
         reset_after_fork if forked
+        @configuration.reset_request_source
         @session = Session.new(@configuration, after: @session || @retired).start
         @retired = nil
         @pid = Process.pid
@@ -52,6 +53,7 @@ module HireFire
 
         @stopping = true
         @retired = @session
+        @configuration.reset_request_source
         @session.tap { @session = nil }
       end
 
@@ -72,7 +74,10 @@ module HireFire
 
         true
       ensure
-        @mutex.synchronize { @stopping = false }
+        @mutex.synchronize do
+          @configuration.reset_request_source
+          @stopping = false
+        end
       end
     end
 

@@ -115,6 +115,7 @@ module HireFire
 
         def enqueued_latency(queues)
           queues = registered_queues if queues.empty?
+          return 0.0 if queues.empty?
 
           oldest_jobs = ::Sidekiq.redis do |conn|
             conn.pipelined do |pipeline|
@@ -218,7 +219,7 @@ module HireFire
 
                    local ok, job = pcall(cjson_decode, jobs[i])
 
-                   if ok and job and (next(queues) == nil or (type(job) == "table" and queues[job.queue])) then
+                   if ok and type(job) == "table" and job.queue ~= nil and (next(queues) == nil or queues[job.queue]) then
                       size = size + 1
                    end
                 end
@@ -242,8 +243,8 @@ module HireFire
                    for i = 2, #worker_data, 2 do
                       local ok, worker = pcall(cjson_decode, worker_data[i])
 
-                      if ok and worker and (next(queues) == nil or queues[worker.queue])
-                         and tonumber(worker.run_at or 0) <= now then
+                      if ok and type(worker) == "table" and worker.queue ~= nil and (next(queues) == nil or queues[worker.queue])
+                         and (tonumber(worker.run_at) or math.huge) <= now then
                          size = size + 1
                       end
                    end
@@ -309,6 +310,7 @@ module HireFire
 
         def enqueued_size(queues)
           queues = registered_queues if queues.empty?
+          return 0 if queues.empty?
 
           ::Sidekiq.redis do |conn|
             conn.pipelined do |pipeline|

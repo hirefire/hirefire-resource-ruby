@@ -37,12 +37,13 @@ module HireFire
     end
 
     def process_request_queue_time(env)
+      configuration = HireFire.configuration
+      return unless configuration.log_queue_metrics || configuration.samples_requests?
+
       request_start = present_header(env["HTTP_X_REQUEST_START"]) ||
         present_header(env["HTTP_X_QUEUE_START"])
       request_queue_time = calculate_request_queue_time(request_start)
       return unless request_queue_time
-
-      configuration = HireFire.configuration
 
       log_request_queue_time(request_queue_time) if configuration.log_queue_metrics
       configuration.sample_request_queue_time(request_queue_time)

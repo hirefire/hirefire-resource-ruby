@@ -107,6 +107,14 @@ module HireFire
       @always_on_http
     end
 
+    def reset_request_source
+      @request_source = nil
+    end
+
+    def samples_requests?
+      !@request_source.nil? || (!token.nil? && !Identity.one_off?)
+    end
+
     def sample_request_queue_time(value)
       source = @request_source
       if source.nil?

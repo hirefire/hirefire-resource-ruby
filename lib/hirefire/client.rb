@@ -85,8 +85,8 @@ module HireFire
 
     def execute(uri, request)
       @mutex.synchronize do
-        http = Timeout.timeout(@timeout) { perform(uri, request) }
-        Response.new(http.code.to_i, http, http.body)
+        response = Timeout.timeout(@timeout) { perform(uri, request) }
+        Response.new(response.code.to_i, response, response.body)
       rescue Timeout::Error
         reset_connection
         raise Errors::RequestError, "Request timed out."
@@ -107,15 +107,18 @@ module HireFire
     end
 
     def read_body(response)
-      oversized = -> { raise Errors::RequestError, "Response body exceeded #{MAX_BODY_BYTES} bytes (status #{response.code})." }
-      oversized.call if response.content_length.to_i > MAX_BODY_BYTES
+      raise_oversized_body!(response.code) if response.content_length.to_i > MAX_BODY_BYTES
 
       body = "".b
       response.read_body do |chunk|
         body << chunk
-        oversized.call if body.bytesize > MAX_BODY_BYTES
+        raise_oversized_body!(response.code) if body.bytesize > MAX_BODY_BYTES
       end
       response.body = body
+    end
+
+    def raise_oversized_body!(code)
+      raise Errors::RequestError, "Response body exceeded #{MAX_BODY_BYTES} bytes (status #{code})."
     end
 
     def connection(uri)

@@ -49,6 +49,7 @@ module HireFire
 
       def enqueued_size(queues)
         queues = registered_queues if queues.empty?
+        return 0 if queues.empty?
 
         ::Resque.redis.pipelined do |pipeline|
           queues.each do |queue|
@@ -101,6 +102,8 @@ module HireFire
       end
 
       def delayed_lengths(timestamps, started)
+        return 0 if timestamps.empty?
+
         lengths = ::Resque.redis.pipelined do |pipeline|
           timestamps.each { |timestamp| pipeline.llen("delayed:#{timestamp}") }
         end

@@ -19,8 +19,8 @@ module HireFire
 
   def reset
     @configuration&.stop_dispatcher
-    Plan.release_macros(configuration.logger)
-    HANDOFF_LOCK.synchronize { @handoffs = nil }
+    Plan.release_macros(@configuration&.logger)
+    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
     @configuration = nil
   end
 

@@ -569,6 +569,15 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     assert_equal 2, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
   end
 
+  def test_due_cache_latency_clamps_to_zero_when_wall_clock_steps_backward
+    plant("schedule", queue: "default", age: 1)
+    earlier = Time.at(Time.now.to_f - 10)
+    assert_operator Macro.job_queue_latency(:default, **SCHEDULE), :>, 0.0
+
+    Time.stubs(:now).returns(earlier)
+    assert_equal 0.0, Macro.job_queue_latency(:default, **SCHEDULE)
+  end
+
   private
 
   def reads(set_name)

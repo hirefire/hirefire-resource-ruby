@@ -127,7 +127,7 @@ module HireFire
         def latency(queues)
           walk { queues.any? { |queue| @oldest.key?(queue) } }
           score = queues.filter_map { |queue| @oldest[queue] }.min || @unwalked_from
-          score ? Time.now.to_f - score : 0.0
+          score ? [Time.now.to_f - score, 0.0].max : 0.0
         end
 
         def size(queues, cap)

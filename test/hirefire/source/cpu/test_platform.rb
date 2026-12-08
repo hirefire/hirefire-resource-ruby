@@ -43,8 +43,7 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
   DELTA = 0.0001
 
   def fixture(relative_path)
-    path = File.join(FIXTURE_ROOT, relative_path)
-    File.read(path).lines.reject { |line| line.start_with?("#") }.join.strip
+    File.read(File.join(FIXTURE_ROOT, relative_path)).strip
   end
 
   def closed_world(reads: {}, proc_paths: [], nproc: NPROC_SENTINEL, clock_ticks: 100)

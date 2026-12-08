@@ -54,10 +54,6 @@ class FakeServer
     @mutex.synchronize { @sockets.count { |socket| !socket.closed? } }
   end
 
-  def live_threads
-    @mutex.synchronize { @workers.count(&:alive?) } + (@thread.alive? ? 1 : 0)
-  end
-
   def handler=(handler)
     @mutex.synchronize { @handler = handler }
   end

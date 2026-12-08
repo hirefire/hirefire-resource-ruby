@@ -7,7 +7,7 @@ class HireFire::PublicSurfaceTest < Minitest::Test
   include ChildProcess
 
   def test_clean_require_exposes_public_api_without_removed_1x_constants_or_threads
-    result = ruby_child(<<~RUBY, {"HIREFIRE_TOKEN" => "token", "DYNO" => "web.1"})
+    result = ruby_child(<<~'RUBY', {"HIREFIRE_TOKEN" => "token", "DYNO" => "web.1"})
       require "hirefire-resource"
 
       errors = %i[
@@ -30,7 +30,7 @@ class HireFire::PublicSurfaceTest < Minitest::Test
 
       checks = {
         resource_alias: HireFire::Resource.equal?(HireFire),
-        version_valid: Gem::Version.correct?(HireFire::VERSION),
+        version_valid: HireFire::VERSION.match?(/\A\d+\.\d+\.\d+(?:\.rc\d+)?\z/),
         configuration: defined?(HireFire::Configuration) == "constant",
         middleware: defined?(HireFire::Middleware) == "constant",
         errors: errors.all? { |name| HireFire::Errors.const_defined?(name, false) },

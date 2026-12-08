@@ -17,7 +17,7 @@ This gem integrates Ruby applications running on [Heroku] with [HireFire]'s auto
 
 - Solid Queue 1+
 - Good Job 3+
-- Delayed Job (Active Record 4+, Mongoid 3+)
+- Delayed Job (Active Record 4+, delayed_job_mongoid 3+ with Mongoid 9+)
 - Sidekiq 7+
 - Resque 2+ (size only, no job queue latency)
 - Que 1+
@@ -40,7 +40,7 @@ Version 2.0 pushes every metric to HireFire, where 1.x answered a poll for job m
 - **Required changes:** None for most apps: a 1.x configuration runs unchanged. A `config.dyno` block has to return a non-negative number, or a string that holds one in plain decimal digits, such as `"5"` or `"1.5"`. One that returns `nil` or another string needs a change. A dyno name takes one block, and names are compared without case, so a `HireFire.configure` block that declares one may run once in a process. An app with 20,000 or more running Sidekiq jobs loses the samples that name queues, unless they pass `skip_working: true` or `server: true`.
 - **Where a block runs:** A `config.dyno` block runs on a thread of the library, in one process of the app at a time, which can be a worker. 1.x called it in the web process.
 - **Lines that can go:** `config.dyno(:web)` without a block, which does nothing now. `config.log_queue_metrics = true`, once the manager uses HireFire Request Queue Time in place of Logplex Request Queue Time.
-- **Metrics that read differently:** Request queue time counts a wait of more than 60 seconds as 60 seconds. Good Job `job_queue_size` includes running jobs, and `skip_working: true` leaves them out. Job queue latency of Delayed Job, Que, and Queue Classic measures waiting jobs only. The deprecated Resque `.queue` also counts delayed jobs that are due and, without queue names, the job of every worker. The deprecated Sidekiq `.latency` also measures scheduled and retry jobs that are due. Both `.queue` methods raise when a read exceeds its budget.
+- **Metrics that read differently:** Request queue time counts a wait of more than 60 seconds as 60 seconds. Good Job `job_queue_size` includes running jobs, and `skip_working: true` leaves them out. Solid Queue excludes expired blocked jobs and counts running jobs in paused queues while excluding their waiting jobs. Job queue latency of Delayed Job, Que, and Queue Classic measures waiting jobs only. The deprecated Resque `.queue` also counts delayed jobs that are due and, without queue names, the job of every worker. The deprecated Sidekiq `.latency` also measures scheduled and retry jobs that are due. Resque `.queue` raises when a delayed or worker read exceeds its budget, and Sidekiq `.queue` with queue names raises when counting running jobs exceeds its budget.
 
 Every change is listed in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-ruby/blob/master/CHANGELOG.md).
 
@@ -60,8 +60,8 @@ A release is a tag on `master`, and Continuous Integration builds, checks, and p
 1. Update `HireFire::VERSION` in `lib/hirefire/version.rb` (release candidate: RubyGems form, e.g. `2.0.0.rc1`).
 2. Run `bundle install`. The root `Gemfile.lock` holds the version of the gem, and CI installs with a frozen lockfile, so every job fails until the two agree. Appraisal `gemfiles/*.gemfile.lock` files are gitignored so CI re-resolves each matrix cell to the latest minor/patch on its major.
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0.rc1] - 2026-12-10`) and add a fresh empty `## [Unreleased]` above it. After a release candidate, move what `## [Unreleased]` gained into the section of the candidate and rename that heading, so that one section holds every change of the release.
-4. Commit changes with `git commit`.
-5. On `master`, create a `git tag` matching the new version (e.g., `v2.0.0` or `v2.0.0.rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
+4. Commit the changes on a branch, push it, and merge a pull request into `master`.
+5. On `master`, create a `git tag` matching the new version (e.g. `v2.0.0` or `v2.0.0.rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
 6. Push the new git tag. Continuous Integration will handle the distribution process. Prereleases are not installed by default (`gem install` needs `--pre` or a pin).
 
 ## License

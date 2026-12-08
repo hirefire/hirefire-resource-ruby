@@ -79,7 +79,7 @@ jobs:
         ports:
           - 27017:27017
         options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -147,7 +147,8 @@ jobs:
         uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
         with:
           ruby-version: "4.0"
-          bundler-cache: true
+      - name: Install dependencies
+        run: bundle install
       - name: Verify tag is on master
         run: |
           git fetch --depth=1 origin master
@@ -171,7 +172,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          if ! grep -qE "^## \[${version}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+          escaped="$(printf '%s' "$version" | sed 's/[.[\*^$()+?{|\\]/\\&/g')"
+          if ! grep -qE "^## \[${escaped}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
             echo "CHANGELOG.md must contain a section: ## [${version}] - YYYY-MM-DD"
             exit 1
           fi

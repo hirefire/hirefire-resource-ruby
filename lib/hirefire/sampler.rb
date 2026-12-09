@@ -45,7 +45,7 @@ module HireFire
       elsif @configuration.job_queues.any?
         @once.log(:warn, :no_local_sampler, entry.name) do
           "[HireFire] No config.dyno sampler is named #{Log.quote(entry.name)}, so this process " \
-            "samples nothing for it. Check the name, or select an adapter for it in the HireFire UI."
+            "samples nothing for it. Check the name, or select a Worker Library for it in the HireFire UI."
         end
       end
     end
@@ -53,9 +53,9 @@ module HireFire
     def sample_adapter(entry, live)
       if @configuration.job_queues.find_by_name(entry.name)
         @once.log(:warn, :plan_override, entry.name) do
-          "[HireFire] A HireFire UI adapter is configured for #{Log.quote(entry.name)}, so " \
+          "[HireFire] A Worker Library is configured for #{Log.quote(entry.name)} in the HireFire UI, so " \
             "config.dyno(#{Log.quote(entry.name)}) with a local sampler is ignored. You can remove that " \
-            "local configuration. The UI adapter is used instead."
+            "local configuration. The Worker Library is used instead."
         end
       end
       source = entry.source

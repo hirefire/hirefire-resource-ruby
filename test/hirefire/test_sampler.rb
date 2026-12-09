@@ -163,8 +163,8 @@ class HireFire::SamplerTest < Minitest::Test
     quoted = '"wor\x85ker"'
     assert_includes @log.string, "Plan sampler for #{quoted} raised RuntimeError: hook boom"
     assert_includes @log.string, %(The sampler for #{quoted} returned String("many"), expected)
-    assert_includes @log.string, 'No config.dyno sampler is named "mai\x85ler", so this process'
-    assert_includes @log.string, "A HireFire UI adapter is configured for #{quoted}, so config.dyno(#{quoted}) with"
+    assert_includes @log.string, 'No config.dyno sampler is named "mai\x85ler", so this process samples nothing for it. Check the name, or select a Worker Library for it in the HireFire UI.'
+    assert_includes @log.string, "A Worker Library is configured for #{quoted} in the HireFire UI, so config.dyno(#{quoted}) with"
     assert_includes @log.string, "Plan queue list for #{quoted} truncated to 64 names."
     assert_includes @log.string, "Plan sampler for #{quoted} raised RuntimeError: size boom"
   end
@@ -278,7 +278,7 @@ class HireFire::SamplerTest < Minitest::Test
 
     3.times { sampler.round([local("wroker"), local("worker")], -> { true }) }
 
-    assert_equal 1, @log.string.scan('No config.dyno sampler is named "wroker", so this process samples nothing for it.').size
+    assert_equal 1, @log.string.scan('No config.dyno sampler is named "wroker", so this process samples nothing for it. Check the name, or select a Worker Library for it in the HireFire UI.').size
     assert_match(/WARN/, @log.string)
     assert_equal ["worker"], buffer.flush.keys
   end
@@ -350,7 +350,7 @@ class HireFire::SamplerTest < Minitest::Test
 
     assert_equal 0, calls
     assert_equal [11], buffer.flush["worker"]["jqs"].values
-    assert_equal 1, @log.string.scan('A HireFire UI adapter is configured for "worker", so config.dyno("worker") with a local sampler is ignored.').size
+    assert_equal 1, @log.string.scan('A Worker Library is configured for "worker" in the HireFire UI, so config.dyno("worker") with a local sampler is ignored. You can remove that local configuration. The Worker Library is used instead.').size
   end
 
   def test_a_queue_list_over_the_limit_is_cut_and_logged_once_with_the_name_of_the_entry

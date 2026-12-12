@@ -299,7 +299,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
 
     HireFire.configuration.buffer.stubs(:flush).raises(RuntimeError.new("boom"))
     Timecop.freeze(Time.at(2000)) { session.report }
-    assert_includes @log.string, "Dispatch error"
+    assert_includes @log.string, "Dispatch error: RuntimeError: boom"
   end
 
   def test_oversized_payload_limit_drop_and_watermark_advance
@@ -423,13 +423,22 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
       HireFire.configuration.buffer.sample("worker", "jqs", limit)
       session.report
     end
+    Timecop.freeze(Time.at(1003)) do
+      HireFire.configuration.buffer.sample("web", "rqt", limit * 4)
+      HireFire.configuration.buffer.sample("wor\u{85}ker", "jqs", limit * 2)
+      HireFire.configuration.buffer.sample("worker", "jqs", 5)
+      session.report
+    end
 
     web = bodies[1].find { |e| e["name"] == "web" }
     worker = bodies[1].find { |e| e["name"] == "worker" }
     assert_equal({"1002" => [8.0, 1]}, web.dig("metrics", "rqt"))
     assert_equal({"1002" => limit}, worker.dig("metrics", "jqs"))
-    assert_includes @log.string, 'Omitting rqt seconds of "web": a value is out of range.'
-    assert_includes @log.string, 'Omitting jqs seconds of "wor\x85ker": a value is out of range.'
+    assert_nil bodies[2].find { |e| e["name"] == "web" }&.dig("metrics", "rqt")
+    assert_nil bodies[2].find { |e| e["name"] == "wor\u{85}ker" }
+    assert_equal({"1003" => 5}, bodies[2].find { |e| e["name"] == "worker" }.dig("metrics", "jqs"))
+    assert_equal 1, @log.string.scan('Omitting rqt seconds of "web": a value is out of range.').size
+    assert_equal 1, @log.string.scan('Omitting jqs seconds of "wor\x85ker": a value is out of range.').size
   end
 
   def test_seven_sample_waves_of_full_plan_ship_in_one_payload

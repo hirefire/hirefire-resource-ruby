@@ -489,23 +489,32 @@ class HireFireTest < Minitest::Test
     assert HireFire.configuration.dispatcher.running?
 
     read_io, write_io = IO.pipe
+    hold, release = IO.pipe
     pid = Process.fork do
       read_io.close
+      release.close
       begin
         running = HireFire.configuration.dispatcher.running?
         write_io.write(running ? "running" : "stopped")
-      ensure
         write_io.close
+        hold.read
+      ensure
+        write_io.close unless write_io.closed?
+        hold.close unless hold.closed?
         exit!(0)
       end
     end
     write_io.close
-    status = read_io.read
-    Process.wait(pid)
+    hold.close
+    status = Timeout.timeout(5) { read_io.read }
 
     assert_equal "running", status
     refute HireFire.configuration.dispatcher.running?,
       "prefork parent must stop after fork so it does not claim empty web liveness"
+  ensure
+    read_io&.close unless read_io&.closed?
+    release&.close unless release&.closed?
+    Process.wait(pid) if pid
   end
 
   def test_real_fork_keeps_job_only_parent_running

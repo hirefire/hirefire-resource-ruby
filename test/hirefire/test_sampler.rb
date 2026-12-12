@@ -32,7 +32,7 @@ class HireFire::SamplerTest < Minitest::Test
     values = [5, 9].each
     HireFire.configuration.dyno(:worker) { values.next }
 
-    2.times { sample_plan(local("worker")) }
+    Timecop.freeze(Time.at(1000)) { 2.times { sample_plan(local("worker")) } }
 
     assert_equal [9], buffer.flush["worker"]["jql"].values
   end

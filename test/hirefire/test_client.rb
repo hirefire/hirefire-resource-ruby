@@ -194,24 +194,38 @@ class HireFire::ClientTest < Minitest::Test
     Process.stubs(:pid).returns(child_pid)
     inherited.expects(:finish).never
 
-    client.close
     client.submit_samples("[]")
-    refute_same inherited, client.instance_variable_get(:@http)
+    child_http = client.instance_variable_get(:@http)
+    refute_nil child_http
+    refute_same inherited, child_http
+
+    Process.stubs(:pid).returns(child_pid + 1)
+    child_http.expects(:finish).never
+    client.close
+    assert_nil client.instance_variable_get(:@http)
   end
 
   def test_one_deadline_covers_a_whole_request_and_drops_the_connection
-    slow = true
+    slow = false
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do
       sleep(0.3) if slow
       {status: 200}
     end
     timed = HireFire::Client.new(HireFire.configuration, timeout: 0.1)
 
+    assert timed.submit_samples("[]").ok?
+    prior = timed.instance_variable_get(:@http)
+    assert prior.started?
+
+    slow = true
     error = assert_raises(HireFire::Errors::RequestError) { timed.submit_samples("[]") }
     assert_equal "Request timed out.", error.message
+    assert_nil timed.instance_variable_get(:@http)
+    refute prior.started?
 
     slow = false
     assert timed.submit_samples("[]").ok?
+    refute_same prior, timed.instance_variable_get(:@http)
   end
 
   def test_close_finishes_connection_and_swallows_shutdown_errors
@@ -241,12 +255,14 @@ class HireFire::ClientTest < Minitest::Test
       .to_return(status: 200, headers: {"Content-Length" => (limit + 1).to_s}, body: "short")
     error = assert_raises(HireFire::Errors::RequestError) { client.request_lease("abc123") }
     assert_equal "Response body exceeded #{limit} bytes (status 200).", error.message
+    assert_nil client.instance_variable_get(:@http)
 
     stub_request(:post, "https://data.hirefire.io/metrics/ingest")
       .to_return(status: 500, body: "x" * (limit + 1))
       .then.to_return(status: 200)
     error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
     assert_equal "Response body exceeded #{limit} bytes (status 500).", error.message
+    assert_nil client.instance_variable_get(:@http)
     assert client.submit_samples("[]").ok?
   end
 
@@ -310,13 +326,14 @@ class HireFire::ClientTest < Minitest::Test
     HireFire::Client.new(HireFire.configuration).submit_samples("[]")
     assert_equal 1, log.string.scan("HIREFIRE_DATA_URL uses http, so the HireFire token is sent to collector.example.com in clear text. Use an https URL.").size
 
-    log = capture_logs
     ["http://localhost:9999", "http://LocalHost:9999", "http://127.0.0.1:9999", "http://[::1]:9999", "https://collector.example.com"].each do |url|
+      config = HireFire::Configuration.new
+      log = capture_logs(config)
       ENV["HIREFIRE_DATA_URL"] = url
       stub_request(:post, "#{url}/metrics/ingest").to_return(status: 200)
-      HireFire::Client.new(HireFire.configuration).submit_samples("[]")
+      HireFire::Client.new(config).submit_samples("[]")
+      assert_empty log.string, url
     end
-    assert_empty log.string
   end
 
   def test_invalid_data_url_fails_with_reason

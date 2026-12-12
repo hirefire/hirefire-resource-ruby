@@ -401,20 +401,31 @@ class HireFire::LeaseTest < Minitest::Test
   end
 
   def test_forked_child_does_not_sample_and_reissues_identity_on_request
-    stub_lease_response(granted: true)
-    lease.request_if_due(hold: ->(_) { true })
-    assert lease.granted?
-    original_process_id = lease.process_id
+    stub_lease_response(granted: true, ttl: 60)
 
-    child_pid = Process.pid + 1
-    Process.stubs(:pid).returns(child_pid)
-    lease.sample_if_due { flunk "the child sampled under the grant of its parent" }
-    refute lease.granted?
+    Timecop.freeze(Time.at(1000)) do
+      sampled_lease = HireFire::Lease.new(HireFire.configuration)
+      requested_lease = HireFire::Lease.new(HireFire.configuration)
+      sampled_lease.request_if_due(hold: ->(_) { true })
+      requested_lease.request_if_due(hold: ->(_) { true })
+      assert sampled_lease.granted?
+      assert requested_lease.granted?
+      original_sampled_id = sampled_lease.process_id
+      original_requested_id = requested_lease.process_id
 
-    2.times { lease.request_if_due(hold: ->(_) { true }) }
-    refute_equal original_process_id, lease.process_id
-    assert_requested(:post, LEASE_URL, times: 2)
-    assert_requested(:post, LEASE_URL, headers: {"HireFire-Process-ID" => lease.process_id}, times: 1)
+      WebMock.reset_executed_requests!
+      child_pid = Process.pid + 1
+      Process.stubs(:pid).returns(child_pid)
+
+      sampled_lease.sample_if_due { flunk "the child sampled under the grant of its parent" }
+      refute sampled_lease.granted?
+      refute_equal original_sampled_id, sampled_lease.process_id
+
+      2.times { requested_lease.request_if_due(hold: ->(_) { true }) }
+      refute_equal original_requested_id, requested_lease.process_id
+      assert_requested(:post, LEASE_URL, times: 1)
+      assert_requested(:post, LEASE_URL, headers: {"HireFire-Process-ID" => requested_lease.process_id}, times: 1)
+    end
   end
 
   private

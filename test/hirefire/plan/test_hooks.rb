@@ -24,11 +24,10 @@ class HireFire::Plan::HooksTest < Minitest::Test
 
   def test_plan_options_keep_the_listed_keys_and_coerce_their_values
     opts = @host.plan_options("jqs", {
-      "skip_working" => true,
+      :skip_working => true,
       "server" => false,
       "max_scheduled" => "50",
-      "not_allowed" => true,
-      :skip_working => true
+      "not_allowed" => true
     })
 
     assert_equal({skip_working: true, server: false, max_scheduled: 50}, opts)

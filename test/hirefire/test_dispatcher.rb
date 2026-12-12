@@ -306,17 +306,29 @@ class HireFire::DispatcherTest < Minitest::Test
   def test_an_exception_of_any_class_in_a_pass_is_logged_and_the_loop_goes_on
     stub_lease(granted: true)
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
-    HireFire::Plan.stubs(:around_job_queue_sample).raises(Exception.new("outside every rescue"))
+    sample_threads = []
+    mutex = Mutex.new
+    HireFire::Plan.stubs(:around_job_queue_sample).with do |*|
+      mutex.synchronize { sample_threads << Thread.current }
+      raise Exception, "outside every rescue" # standard:disable Lint/RaiseException
+    end
     dispatcher = configure_workers_only
 
     with_tick(0.01) do
       assert dispatcher.start
       wait_until(log: @log) { @log.string.include?("[HireFire] Exception: outside every rescue") }
-      sleep(0.05)
+      Timecop.travel(Time.now + 20)
+      wait_until(log: @log) { mutex.synchronize { sample_threads.size >= 2 } }
+      wait_until(log: @log) { @log.string.scan("[HireFire] Exception: outside every rescue").size >= 2 }
 
-      assert_equal 1, loop_threads("hirefire-sample").size
+      observed = mutex.synchronize { sample_threads.dup }
+      assert_operator observed.size, :>=, 2
+      assert_equal 1, observed.uniq.size
+      assert_equal [observed.first], loop_threads("hirefire-sample")
       dispatcher.stop
     end
+  ensure
+    Timecop.return
   end
 
   def test_denied_lease_runs_no_sample_loop_and_releases_no_macros
@@ -475,14 +487,15 @@ class HireFire::DispatcherTest < Minitest::Test
     grandchild_pid = Process.pid + 1
     Process.stubs(:pid).returns(grandchild_pid)
     assert dispatcher.start
-    refute_same child_cpu, HireFire.configuration.active_cpu_sources.first
+    grandchild_cpu = HireFire.configuration.active_cpu_sources.first
+    refute_same child_cpu, grandchild_cpu
 
     HireFire.configuration.buffer.sample("web", "rqt", 9)
     dispatcher.abandon_inherited_state!
     refute dispatcher.running?
     refute dispatcher.stop
     assert_empty HireFire.configuration.buffer.flush
-    refute_same HireFire.configuration.active_cpu_sources.first, child_cpu
+    refute_same grandchild_cpu, HireFire.configuration.active_cpu_sources.first
 
     bodies.clear
     HireFire.configuration.buffer.sample("web", "rqt", 11)

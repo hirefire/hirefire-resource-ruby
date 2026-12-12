@@ -201,10 +201,10 @@ class HireFire::BufferTest < Minitest::Test
     Timecop.freeze(Time.at(100)) do
       limit = HireFire::Buffer::SAMPLE_COUNT_LIMIT
       buffer.repopulate("web", "rqt", {100 => {sum: limit.to_f, count: limit}})
-      buffer.repopulate("web", "rqt", {100 => {sum: 100.0, count: 100}})
+      buffer.repopulate("web", "rqt", {100 => {sum: 3.0 * limit, count: limit}})
       bucket = buffer.flush["web"]["rqt"][100]
       assert_equal limit, bucket[:count]
-      assert_in_delta 1.0, bucket[:sum] / bucket[:count], 0.001
+      assert_in_delta 2.0 * limit, bucket[:sum], 0.001
     end
   end
 

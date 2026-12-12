@@ -67,6 +67,9 @@ class HireFire::ForkGuardTest < Minitest::Test
     release << true
     holder.join(5)
     refute lock.locked?
+  ensure
+    release << true
+    holder&.join(5)
   end
 
   def test_a_timeout_inside_the_block_lets_go_of_the_lock
@@ -108,8 +111,22 @@ class HireFire::ForkGuardTest < Minitest::Test
 
   def test_a_fork_does_not_wait_where_ruby_keeps_a_fork_out_of_a_name_lookup_itself
     HireFire::ForkGuard.stubs(:active?).returns(false)
+    entered = Queue.new
+    holder = Thread.new do
+      HireFire::ForkGuard.hold do
+        entered << true
+        sleep 0.5
+      end
+    end
+    Timeout.timeout(5) { entered.pop }
 
-    assert_operator fork_while_the_client_connects, :<, 0.3
+    pid = nil
+    elapsed = seconds_to { pid = Process.fork { exit!(0) } }
+    Process.wait(pid)
+
+    assert_operator elapsed, :<, 0.3
+  ensure
+    holder&.join(5)
   end
 
   def test_daemonizing_waits_while_the_client_opens_its_connection

@@ -49,7 +49,7 @@ Timecop.mock_process_clock = true
 
 Process.singleton_class.prepend(Module.new do
   def clock_gettime(clock_id, *args)
-    return Time.now.to_f if clock_id == Process::CLOCK_MONOTONIC
+    return Time.now.to_f if clock_id == Process::CLOCK_MONOTONIC && args.empty?
     super
   end
 end)
@@ -91,6 +91,8 @@ class Minitest::Test
 
       sleep(0.005)
     end
+    leaked = Thread.list.select { |thread| thread.name.to_s.start_with?("hirefire-") }
+    flunk "Leaked HireFire threads: #{leaked.map(&:name).join(", ")}" if leaked.any? && passed?
   end
 
   def capture_logs(config = HireFire.configuration)

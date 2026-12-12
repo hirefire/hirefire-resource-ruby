@@ -9,6 +9,11 @@ class HireFire::ConfigurationTest < Minitest::Test
     @configuration.logger = NULL_LOGGER
   end
 
+  def teardown
+    @configuration&.stop_dispatcher(flush: false)
+    super
+  end
+
   def test_default_logger_points_to_stdout
     configuration = HireFire::Configuration.new
     assert_equal $stdout, configuration.logger.instance_variable_get(:@logdev).dev
@@ -303,7 +308,7 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_stop_dispatcher_clears_cached_request_source_so_removed_token_stops_sampling
-    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    HireFire::Dispatcher::Session.any_instance.stubs(:report)
     ENV["HIREFIRE_TOKEN"] = "token"
     ENV["DYNO"] = "web.1"
 
@@ -319,20 +324,35 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_stop_and_external_start_refreshes_cached_request_source_identity
-    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    HireFire::Dispatcher::Session.any_instance.stubs(:report)
     ENV["HIREFIRE_TOKEN"] = "token"
     ENV["DYNO"] = "web.1"
 
     2.times { @configuration.sample_request_queue_time(5) }
     @configuration.stop_dispatcher(flush: false)
     ENV["HIREFIRE_SERVICE_NAME"] = "api"
-    @configuration.dispatcher.start
+    assert @configuration.dispatcher.start
 
     @configuration.sample_request_queue_time(5)
 
     assert_equal ["api"], @configuration.buffer.flush.keys
-  ensure
-    @configuration.stop_dispatcher(flush: false)
+  end
+
+  def test_external_start_clears_cached_request_source_without_stop
+    HireFire::Dispatcher::Session.any_instance.stubs(:report)
+    ENV["HIREFIRE_TOKEN"] = "token"
+    ENV["DYNO"] = "web.1"
+
+    @configuration.dispatcher.stubs(:start).returns(false)
+    @configuration.sample_request_queue_time(5)
+    @configuration.buffer.flush
+    @configuration.dispatcher.unstub(:start)
+
+    ENV["HIREFIRE_SERVICE_NAME"] = "api"
+    assert @configuration.dispatcher.start
+    @configuration.sample_request_queue_time(5)
+
+    assert_equal ["api"], @configuration.buffer.flush.keys
   end
 
   def test_a_request_with_a_token_and_no_identity_records_nothing_and_starts_the_dispatcher
@@ -374,8 +394,9 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_stop_dispatcher_stops_memoized_dispatcher
-    dispatcher = @configuration.dispatcher
+    configuration = HireFire::Configuration.new
+    dispatcher = configuration.dispatcher
     dispatcher.expects(:stop).once
-    @configuration.stop_dispatcher
+    configuration.stop_dispatcher
   end
 end

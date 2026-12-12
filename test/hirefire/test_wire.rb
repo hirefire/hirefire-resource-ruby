@@ -28,7 +28,10 @@ class HireFire::WireTest < Minitest::Test
     @log = capture_logs
     @ingest = {status: 200}
     @lease = NO_GRANT
-    @server = FakeServer.new { |request| (request.path == "/metrics/lease") ? @lease : @ingest }
+    @server = FakeServer.new do |request|
+      action = (request.path == "/metrics/lease") ? @lease : @ingest
+      action.respond_to?(:call) ? action.call(request) : action
+    end
     ENV["HIREFIRE_TOKEN"] = "wire-token"
     ENV["HIREFIRE_DATA_URL"] = @server.url
   end
@@ -120,13 +123,23 @@ class HireFire::WireTest < Minitest::Test
   end
 
   def test_a_process_that_is_not_granted_the_lease_reports_no_job_metrics
-    Timecop.freeze(Time.at(EPOCH)) do
-      HireFire.configure { |config| config.dyno(:worker) { 42 } }
-      wait_for_request("/metrics/lease")
-      HireFire.configuration.stop_dispatcher
+    @lease = NO_GRANT.merge(body: WORKER_PLAN)
+    sampled = false
 
-      assert_equal ["/metrics/lease"], @server.requests.map(&:path)
+    with_const(HireFire::Dispatcher::Session, :TICK, 0.05) do
+      HireFire.configure do |config|
+        config.dyno(:worker) do
+          sampled = true
+          42
+        end
+      end
+      wait_for_request("/metrics/lease")
+      sleep(0.2)
+      HireFire.configuration.stop_dispatcher
     end
+
+    refute sampled
+    assert_equal ["/metrics/lease"], @server.requests.map(&:path)
   end
 
   def test_a_process_without_a_sampler_or_a_job_library_does_not_ask_for_the_lease
@@ -209,18 +222,21 @@ class HireFire::WireTest < Minitest::Test
 
   def test_a_failed_dispatch_is_logged_and_the_next_one_succeeds
     ENV["DYNO"] = "web.1"
-    @ingest = {status: 500}
+    attempts = 0
+    @ingest = lambda do |_request|
+      attempts += 1
+      (attempts <= 2) ? {status: 500} : {status: 200}
+    end
 
     HireFire.configure { |_| }
     wait_for_log("Dispatch error: HireFire::Errors::RequestError: Ingest request failed with 500 status.")
-    @ingest = {status: 200}
-    failed = @server.requests.size
-    errors = @log.string.scan("Dispatch error").size
-    wait_for("a dispatch after the failure") { @server.requests.size > failed }
+    wait_for_log("Dispatch recovered after 2 failed attempts.", seconds: 10)
 
+    assert_operator attempts, :>=, 3
     assert HireFire.configuration.dispatcher.running?
     HireFire.configuration.stop_dispatcher(flush: false)
-    assert_equal errors, @log.string.scan("Dispatch error").size
+    wait_for("the dispatch thread to exit") { Thread.list.none? { |thread| thread.name == "hirefire-dispatch" } }
+    assert_equal 1, @log.string.scan("Dispatch error").size
   end
 
   INGEST_FAULTS = {
@@ -256,6 +272,7 @@ class HireFire::WireTest < Minitest::Test
       HireFire.configure { |_| }
       wait_for_request("/metrics/ingest")
       HireFire.configuration.stop_dispatcher(flush: false)
+      wait_for("the dispatch thread to exit") { Thread.list.none? { |thread| thread.name == "hirefire-dispatch" } }
 
       assert_equal ["Starting dispatcher.", "Dispatcher stopped."], log_messages
     end
@@ -381,6 +398,7 @@ class HireFire::WireTest < Minitest::Test
       HireFire.configure { |_| }
       wait_for_request("/metrics/ingest")
       HireFire.configuration.stop_dispatcher(flush: false)
+      wait_for("the dispatch thread to exit") { Thread.list.none? { |thread| thread.name == "hirefire-dispatch" } }
 
       assert_equal ["Starting dispatcher.", "Dispatcher stopped."], log_messages
     end

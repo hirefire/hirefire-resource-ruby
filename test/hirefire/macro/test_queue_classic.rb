@@ -61,7 +61,9 @@ class HireFire::Macro::QCTest < Minitest::Test
     assert_equal "nil", active_record
     assert_equal [3, 1, 3, 2, 1], sizes
     assert_equal [1, 0, 1], working
-    [120, 60, 120, 0].zip(latencies) { |expected, latency| assert_in_delta expected, latency, LATENCY_DELTA }
+    assert_equal 4, latencies.size
+    [120, 60, 120].zip(latencies.first(3)) { |expected, latency| assert_in_delta expected, latency, LATENCY_DELTA }
+    assert_equal 0.0, latencies.last
   end
 
   def test_with_a_database_of_its_own_the_macro_reads_through_the_queue_classic_connection
@@ -180,7 +182,7 @@ class HireFire::Macro::QCTest < Minitest::Test
     QC::Queue.new("default").enqueue_at(1.minute.from_now.to_i, "BasicJob.perform")
     QC::Queue.new("mailer").enqueue_at(1.minute.ago.to_i, "BasicJob.perform")
     assert_in_delta 60, HireFire::Macro::QC.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::QC.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::QC.job_queue_latency(:default)
     assert_in_delta 60, HireFire::Macro::QC.job_queue_latency(:mailer), LATENCY_DELTA
   end
 
@@ -373,15 +375,25 @@ class HireFire::Macro::QCTest < Minitest::Test
 
   def test_job_queue_size_releases_the_active_record_connection
     pool = ActiveRecord::Base.connection_pool
+    pool.release_connection
+    before = pool.stat[:busy]
     started = Queue.new
     release = Queue.new
+    leaked = nil
     holder = Thread.new do
       HireFire::Macro::QC.job_queue_size
+      leaked = pool.active_connection?
+    ensure
       started << true
       release.pop
     end
     started.pop
-    assert_operator pool.stat[:busy], :<=, 1
+    busy = pool.stat[:busy]
+    release << true
+    holder.value
+
+    assert_equal before, busy
+    refute leaked
   ensure
     release << true
     holder&.join

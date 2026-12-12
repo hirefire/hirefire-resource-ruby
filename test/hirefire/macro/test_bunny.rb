@@ -267,7 +267,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     channel.stubs(:queue).returns(queue)
     channel.stubs(:close)
     fake.stubs(:create_channel).returns(channel)
-    fake.stubs(:close)
+    fake.expects(:close).never
     ::Bunny.expects(:new).once.returns(fake)
 
     2.times do
@@ -475,12 +475,19 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_connection_close_failure_does_not_mask_body_error
-    ::Bunny::Session.any_instance.stubs(:close).raises(::Bunny::Exception.new("close boom"))
-    ::Bunny::Channel.any_instance.stubs(:queue).raises(::Bunny::AccessRefused.new("ACCESS_REFUSED", nil, nil))
+    channel = mock("channel")
+    channel.expects(:queue).with("default", passive: true).raises(::Bunny::AccessRefused.new("ACCESS_REFUSED", channel, nil))
+    channel.expects(:close).once.raises(::Bunny::Exception.new("channel close boom"))
+    connection = mock("connection")
+    connection.expects(:start).once
+    connection.expects(:create_channel).once.returns(channel)
+    connection.expects(:close).once.raises(::Bunny::Exception.new("close boom"))
+    ::Bunny.expects(:new).once.returns(connection)
 
-    assert_raises(::Bunny::AccessRefused) do
+    error = assert_raises(::Bunny::AccessRefused) do
       HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL)
     end
+    assert_equal "ACCESS_REFUSED", error.message
   end
 
   def test_setup_channel_closes_connection_when_channel_creation_fails
@@ -577,8 +584,8 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       raised = nil
       elapsed = seconds_to do
         HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: url)
-      rescue
-        raised = $!
+      rescue ::Bunny::Exception, ::AMQ::Protocol::Error, Timeout::Error => error
+        raised = error
       end
 
       assert_operator elapsed, :<, 8, "sample parked for #{elapsed}s (#{raised.inspect})"
@@ -596,8 +603,8 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       raised = nil
       elapsed = seconds_to do
         HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: url, reuse_connection: true)
-      rescue
-        raised = $!
+      rescue ::Bunny::Exception, ::AMQ::Protocol::Error, Timeout::Error => error
+        raised = error
       end
 
       assert_operator elapsed, :<, 8, "sample parked for #{elapsed}s (#{raised.inspect})"
@@ -623,6 +630,11 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
       ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
       expect_bunny_connection("amqp://rabbitmq.example/vhost")
+
+      keys.each { |key| ENV.delete(key) }
+      ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
+      ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
+      expect_bunny_connection("amqp://bigwig.example/vhost")
 
       cascade = [
         ["AMQP_URL", "amqp://amqp-only.example/vhost"],

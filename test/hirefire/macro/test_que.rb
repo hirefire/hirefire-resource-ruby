@@ -45,9 +45,11 @@ class HireFire::Macro::QueTest < Minitest::Test
   end
 
   def test_job_queue_latency_with_scheduled_jobs
-    enqueue(job_options: {job_class: "BasicJob", run_at: Time.now - 60})
-    enqueue(job_options: {job_class: "BasicJob", run_at: Time.now + 90})
+    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now + 90})
+    enqueue(job_options: {job_class: "BasicJob", queue: "mailer", run_at: Time.now - 60})
     assert_in_delta 60, HireFire::Macro::Que.job_queue_latency, LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::Que.job_queue_latency(:default)
+    assert_in_delta 60, HireFire::Macro::Que.job_queue_latency(:mailer), LATENCY_DELTA
   end
 
   def test_job_queue_latency_skip_finished_jobs

@@ -29,7 +29,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_job_queue_latency_without_jobs
     latency = HireFire::Macro::Sidekiq.job_queue_latency
     assert_float_seconds latency
-    assert_in_delta 0, latency, LATENCY_DELTA
+    assert_equal 0.0, latency
   end
 
   def test_job_queue_latency_with_only_future_jobs
@@ -74,7 +74,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     opts = {skip_scheduled: true, skip_retries: true, skip_working: true}
     assert_equal 0, HireFire::Macro::Sidekiq.job_queue_size(**opts)
     assert_equal 0, HireFire::Macro::Sidekiq.job_queue_size(server: true, **opts)
-    assert_in_delta 0, HireFire::Macro::Sidekiq.job_queue_latency(skip_scheduled: true, skip_retries: true), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::Sidekiq.job_queue_latency(skip_scheduled: true, skip_retries: true)
   end
 
   def test_job_queue_latency_native_enqueued_at_matches_sidekiq
@@ -128,7 +128,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_job_queue_latency_without_timestamps_is_zero
     plant_queue_job("default", enqueued_at: nil, created_at: nil)
 
-    assert_in_delta 0.0, enqueued_only_latency(:default), 0.001
+    assert_equal 0.0, enqueued_only_latency(:default)
   end
 
   def test_job_queue_latency_falls_back_to_created_at
@@ -141,7 +141,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_job_queue_latency_malformed_timestamp_is_zero_not_epoch
     plant_queue_job("default", enqueued_at: "not-a-time")
 
-    assert_in_delta 0.0, enqueued_only_latency(:default), 0.001
+    assert_equal 0.0, enqueued_only_latency(:default)
   end
 
   def test_job_queue_latency_corrupt_live_json_skips_that_queue
@@ -163,13 +163,13 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_job_queue_latency_future_float_is_zero
     plant_queue_job("default", enqueued_at: Time.now.to_f + 60)
 
-    assert_in_delta 0.0, enqueued_only_latency(:default), 0.001
+    assert_equal 0.0, enqueued_only_latency(:default)
   end
 
   def test_job_queue_latency_future_integer_ms_is_zero
     plant_queue_job("default", enqueued_at: ((Time.now.to_f + 60) * 1000).round)
 
-    assert_in_delta 0.0, enqueued_only_latency(:default), 0.001
+    assert_equal 0.0, enqueued_only_latency(:default)
   end
 
   def test_job_queue_latency_falls_back_to_integer_millisecond_created_at
@@ -222,8 +222,8 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
       created_at: Time.now.to_f - 900
     )
 
-    assert_in_delta 0, HireFire::Macro::Sidekiq.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::Sidekiq.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::Sidekiq.job_queue_latency
+    assert_equal 0.0, HireFire::Macro::Sidekiq.job_queue_latency(:default)
   end
 
   def test_job_queue_latency_ignores_working_when_waiting_exists
@@ -319,14 +319,14 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
       assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, **schedule_size_options)
       latency = HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_retries: true)
       assert_float_seconds latency
-      assert_in_delta 0, latency, LATENCY_DELTA
+      assert_equal 0.0, latency
 
       plant_sorted_set_job("retry", score: frozen.to_i, enqueued_at: frozen.to_f, created_at: frozen.to_f)
       retry_size_options = {skip_scheduled: true, skip_working: true}
       assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, **retry_size_options)
       retry_latency = HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_scheduled: true)
       assert_float_seconds retry_latency
-      assert_in_delta 0, retry_latency, LATENCY_DELTA
+      assert_equal 0.0, retry_latency
     end
   end
 

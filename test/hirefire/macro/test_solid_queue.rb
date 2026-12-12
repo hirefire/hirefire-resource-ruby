@@ -161,13 +161,13 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
       BasicJob.set(wait_until: 2.minutes.from_now).perform_later
       BasicJob.set(queue: :mailer, wait_until: 1.second.from_now).perform_later
     end
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
     assert_in_delta 60, HireFire::Macro::SolidQueue.job_queue_latency(:mailer), LATENCY_DELTA
   end
 
   def test_job_queue_latency_with_finished_jobs
     Timecop.freeze(1.minute.ago) { insert_finished_job(BasicJob) }
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
   end
 
   def test_job_queue_latency_with_blocked_jobs
@@ -176,20 +176,20 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
       insert_blocked_job(BlockedJob, queue: :mailer)
     end
     Timecop.freeze(5.seconds.from_now) do
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default, :mailer), LATENCY_DELTA
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default, :mailer)
     end
     Timecop.freeze(30.seconds.from_now) do
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
-      assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default, :mailer), LATENCY_DELTA
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+      assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default, :mailer)
     end
   end
 
   def test_job_queue_latency_with_claimed_jobs
     Timecop.freeze(1.minute.ago) { insert_claimed_job(BasicJob) }
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
   end
 
   def test_job_queue_latency_ignores_claimed_and_blocked_when_ready_exists
@@ -201,8 +201,8 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     end
 
     assert_in_delta 240, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:default), LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:mailer), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:mailer)
     assert_in_delta 60, HireFire::Macro::SolidQueue.job_queue_latency(:other), LATENCY_DELTA
     assert_in_delta 240, HireFire::Macro::SolidQueue.job_queue_latency(:mailer_notification), LATENCY_DELTA
   end
@@ -210,12 +210,16 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   def test_job_queue_latency_with_paused_queues
     Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
     Timecop.freeze(2.minutes.ago) { BasicJob.set(queue: :mailer).perform_later }
+    Timecop.freeze(3.minutes.ago) do
+      BasicJob.set(queue: :mailer, wait_until: 1.minute.from_now).perform_later
+    end
 
+    assert_equal 1, ::SolidQueue::ScheduledExecution.due.count
     assert_in_delta 120, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
 
     pause_queue(:mailer)
     assert_in_delta 60, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::SolidQueue.job_queue_latency(:mailer), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:mailer)
 
     resume_queue(:mailer)
     assert_in_delta 120, HireFire::Macro::SolidQueue.job_queue_latency, LATENCY_DELTA
@@ -269,10 +273,16 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   end
 
   def test_job_queue_size_with_scheduled_jobs
-    BasicJob.set(wait_until: 1.minute.ago).perform_later
-    BasicJob.set(queue: :mailer, wait_until: 1.minute.ago).perform_later
+    Timecop.freeze(2.minutes.ago) do
+      BasicJob.set(wait_until: 1.minute.from_now).perform_later
+      BasicJob.set(queue: :mailer, wait_until: 1.minute.from_now).perform_later
+    end
     BasicJob.set(wait_until: 1.minute.from_now).perform_later
     BasicJob.set(queue: :mailer, wait_until: 1.minute.from_now).perform_later
+
+    assert_equal 4, ::SolidQueue::ScheduledExecution.count
+    assert_equal 2, ::SolidQueue::ScheduledExecution.due.count
+    assert_equal 0, ::SolidQueue::ReadyExecution.count
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:default)
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:default, :mailer)
   end
@@ -352,11 +362,13 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   def test_job_queue_size_with_ready_due_future_claimed_and_blocked_jobs
     BasicJob.perform_later
     BasicJob.set(queue: :mailer).perform_later
-    BasicJob.set(wait_until: 1.minute.ago).perform_later
+    Timecop.freeze(2.minutes.ago) { BasicJob.set(wait_until: 1.minute.from_now).perform_later }
     BasicJob.set(wait_until: 1.minute.from_now).perform_later
     insert_claimed_job(BasicJob, queue: :other)
     insert_blocked_job(BlockedJob, queue: :mailer_notification)
 
+    assert_equal 2, ::SolidQueue::ScheduledExecution.count
+    assert_equal 1, ::SolidQueue::ScheduledExecution.due.count
     assert_equal 4, HireFire::Macro::SolidQueue.job_queue_size
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:default)
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
@@ -374,14 +386,15 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     insert_claimed_job(BasicJob)
     insert_claimed_job(BasicJob, queue: :mailer)
     BasicJob.perform_later
-    BasicJob.set(wait_until: 1.minute.ago).perform_later
+    Timecop.freeze(2.minutes.ago) { BasicJob.set(wait_until: 1.minute.from_now).perform_later }
     pause_queue(:default)
 
+    assert_equal 1, ::SolidQueue::ScheduledExecution.due.count
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:default)
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
     assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:default, :mailer)
-    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
+    assert_equal 0.0, HireFire::Macro::SolidQueue.job_queue_latency(:default)
   end
 
   def test_a_paused_queue_named_by_a_wildcard_counts_its_claimed_jobs_alone
@@ -506,6 +519,8 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     prepare_active_record_database
     SolidQueue::Job.delete_all
     SolidQueue::Pause.delete_all
+    SolidQueue::Process.delete_all
+    SolidQueue::Semaphore.delete_all
   end
 
   def pause_queue(queue_name)

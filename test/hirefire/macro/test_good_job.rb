@@ -58,7 +58,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     BasicJob.set(wait_until: 1.minute.from_now).perform_later
     BasicJob.set(queue: :mailer, wait_until: 1.minute.ago).perform_later
     assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::GoodJob.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::GoodJob.job_queue_latency(:default)
     assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency(:mailer), LATENCY_DELTA
   end
 
@@ -88,7 +88,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     skip "GoodJob #{::GoodJob::VERSION} does not support error events" unless error_event_supported?
     job_id = Timecop.freeze(1.minute.ago) { BasicJob.perform_later.job_id }
     mark_discarded(job_id, at: 1.minute.ago)
-    assert_equal 0, HireFire::Macro::GoodJob.job_queue_latency
+    assert_equal 0.0, HireFire::Macro::GoodJob.job_queue_latency
   end
 
   def test_job_queue_latency_with_retried_jobs
@@ -194,7 +194,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   end
 
   def test_a_job_whose_worker_died_counts_as_waiting
-    job_id = Timecop.freeze(5.minutes.ago) { BasicJob.perform_later(queue: "default").job_id }
+    job_id = Timecop.freeze(5.minutes.ago) { BasicJob.set(queue: "default").perform_later.job_id }
     mark_started(job_id, at: 4.minutes.ago)
 
     assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
@@ -245,6 +245,12 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
 
     assert_in_delta 300, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
     assert_equal 2, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
+
+    older_interrupted = Timecop.freeze(10.minutes.ago) { BasicJob.perform_later.job_id }
+    mark_started(older_interrupted, at: 9.minutes.ago)
+
+    assert_in_delta 600, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
+    assert_equal 3, HireFire::Macro::GoodJob.job_queue_size(skip_working: true)
   end
 
   def test_job_queue_size_excludes_finished_before_perform_without_discard_event
@@ -567,6 +573,16 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
       with_pauses do
         BasicJob.perform_later
         BasicJob.set(queue: :mailer).perform_later
+
+        reads = settings_reads(PAUSE_READ) do
+          HireFire::Macro::GoodJob.before_sample_job_queues
+          assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+          assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:mailer)
+          HireFire::Macro::GoodJob.job_queue_latency(:mailer)
+          HireFire::Macro::GoodJob.after_sample_job_queues
+        end
+        assert_equal 1, reads
+
         ::GoodJob::Setting.pause(queue: "mailer")
 
         reads = settings_reads(PAUSE_READ) do
@@ -647,13 +663,12 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   end
 
   def mark_discarded(job_id, at:)
-    attrs = {
+    good_job_class.where(active_job_id: job_id).update_all(
       performed_at: nil,
       scheduled_at: at,
-      finished_at: at
-    }
-    attrs[:error_event] = DISCARDED_ENUM if error_event_supported?
-    good_job_class.where(active_job_id: job_id).update_all(attrs)
+      finished_at: nil,
+      error_event: DISCARDED_ENUM
+    )
   end
 
   def good_job_class

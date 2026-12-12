@@ -46,6 +46,11 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
     record = Delayed::Job.last
     record.update!(run_at: 1.minute.from_now, locked_at: nil, failed_at: nil)
     assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
+
+    now = Time.at(Time.now.to_i)
+    record.update!(run_at: now)
+    Time.stubs(:now).returns(now, now, now - 10)
+    assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
   end
 
   def test_job_queue_latency_with_jobs
@@ -92,7 +97,7 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
     BasicJob.delay(queue: :default, run_at: 1.minute.from_now).perform
     BasicJob.delay(queue: :mailer, run_at: 1.minute.ago).perform
     assert_in_delta 60, HireFire::Macro::Delayed::Job.job_queue_latency, LATENCY_DELTA
-    assert_in_delta 0, HireFire::Macro::Delayed::Job.job_queue_latency(:default), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
     assert_in_delta 60, HireFire::Macro::Delayed::Job.job_queue_latency(:mailer), LATENCY_DELTA
   end
 
@@ -239,6 +244,7 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
     Timecop.freeze(Time.at(Time.now.to_i)) do
       BasicJob.delay(queue: :default, run_at: Time.now).perform
 
+      assert_equal 1, HireFire::Macro::Delayed::Job.job_queue_size(:default)
       assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
     end
   end

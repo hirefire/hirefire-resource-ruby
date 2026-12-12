@@ -288,9 +288,19 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     plant("retry", queue: "default", age: 200)
 
     assert_equal 1, Macro.job_queue_size(:default, skip_retries: true, skip_working: true)
+    assert_equal [0, 1], reads("schedule")
+    assert_empty reads("retry")
+
+    Cache.begin_sample!
+    ZrangeLog::CALLS.clear
     assert_equal 1, Macro.job_queue_size(:default, skip_scheduled: true, skip_working: true)
+    assert_equal [0, 1], reads("retry")
+    assert_empty reads("schedule")
+
+    Cache.begin_sample!
+    ZrangeLog::CALLS.clear
     assert_equal 0, Macro.job_queue_size(:default, skip_scheduled: true, skip_retries: true, skip_working: true)
-    assert_equal [["retry", 0], ["retry", 1], ["schedule", 0], ["schedule", 1]], ZrangeLog::CALLS.sort
+    assert_empty ZrangeLog::CALLS
   end
 
   def test_the_scheduled_cap_stops_the_walk_at_that_many_matches_and_a_later_call_reads_on
@@ -465,17 +475,19 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
 
   def test_read_working_jobs_enforces_time_and_member_budgets_during_workset_iteration
     Cache.stubs(:working_map_size).returns(2)
-    workset = Sidekiq::WorkSet.new
-    Sidekiq::WorkSet.stubs(:new).returns(workset)
+    first_workset = Sidekiq::WorkSet.new
+    second_workset = Sidekiq::WorkSet.new
+    Sidekiq::WorkSet.stubs(:new).returns(first_workset, second_workset)
 
     HireFire::Clock.stubs(:monotonic).returns(100.0, 100.1, 100.1 + Cache::WALK_TIME_BUDGET)
-    workset.stubs(:each).yields("p1", "t1", {"queue" => "default", "run_at" => 1})
+    first_workset.expects(:each).yields("p1", "t1", {"queue" => "default", "run_at" => 1})
     assert_raises(HireFire::Errors::SampleIncompleteError) { Macro.job_queue_working(:default) }
 
     Cache.begin_sample!
+    Cache.stubs(:working_map_size).returns(1)
     HireFire::Clock.stubs(:monotonic).returns(100.0)
     with_const(Cache, :WORKING_MEMBER_BUDGET, 1) do
-      workset.stubs(:each).multiple_yields(
+      second_workset.expects(:each).multiple_yields(
         ["p1", "t1", {"queue" => "default", "run_at" => 1}],
         ["p1", "t2", {"queue" => "default", "run_at" => 1}]
       )

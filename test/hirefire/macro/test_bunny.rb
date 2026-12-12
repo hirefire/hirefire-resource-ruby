@@ -21,19 +21,19 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_missing_queues_raises_error
-    assert_raises HireFire::Errors::MissingQueueError do
+    assert_raises(HireFire::Errors::MissingQueueError) do
       HireFire::Macro::Bunny.job_queue_size
     end
   end
 
   def test_queue_names_that_are_all_blank_raise_like_a_call_without_names
-    assert_raises HireFire::Errors::MissingQueueError do
+    assert_raises(HireFire::Errors::MissingQueueError) do
       HireFire::Macro::Bunny.job_queue_size(" ", "")
     end
   end
 
   def test_does_not_define_job_queue_working
-    refute HireFire::Macro::Bunny.respond_to?(:job_queue_working)
+    refute_respond_to HireFire::Macro::Bunny, :job_queue_working
   end
 
   def test_supports_plan_strategy_size_only
@@ -45,7 +45,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_job_queue_latency_unsupported_raises_error
-    error = assert_raises HireFire::Errors::JobQueueLatencyUnsupportedError do
+    error = assert_raises(HireFire::Errors::JobQueueLatencyUnsupportedError) do
       HireFire::Macro::Bunny.job_queue_latency(:default)
     end
     assert_equal "HireFire::Macro::Bunny currently does not support job queue latency measurements.", error.message
@@ -132,8 +132,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_a_404_for_a_queue_that_exists_fails_the_sample
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     channel = mock("channel")
     down = "NOT_FOUND - home node 'rabbit@b' of durable queue 'default' in vhost '/' is down or inaccessible"
     channel.expects(:queue).with("default", passive: true).raises(::Bunny::NotFound.new(down, channel, nil))
@@ -160,8 +159,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_the_warning_for_a_missing_queue_writes_a_name_that_would_break_the_line_as_an_escape
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     channel = mock("channel")
     channel.expects(:queue).with("mis\u{85}sing", passive: true).raises(::Bunny::NotFound.new("NOT_FOUND - no queue 'mis\u{85}sing' in vhost '/'", channel, nil))
     channel.expects(:close).never
@@ -173,8 +171,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_missing_queue_warning_is_logged_once_per_queue
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     first = missing_queue_name
     second = missing_queue_name
 
@@ -188,7 +185,6 @@ class HireFire::Macro::BunnyTest < Minitest::Test
 
   def test_plan_execute_records_zero_for_a_missing_queue
     buffer = HireFire.configuration.buffer
-    buffer.flush
 
     sample_plan(
       "name" => "worker",
@@ -202,9 +198,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     assert reused&.open?, "a missing queue must not drop the reused connection"
     assert_equal 0, buffer.flush.dig("worker", "jqs")&.values&.last
   ensure
-    old = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
-    HireFire::Macro::Bunny.send(:close_connection, old) if old
-    HireFire::Macro::Bunny.reinit_after_fork
+    HireFire::Macro::Bunny.release
   end
 
   def test_forked_child_drops_reused_connection_without_closing_parent
@@ -244,14 +238,12 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       end
     end
   ensure
-    old = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
-    HireFire::Macro::Bunny.send(:close_connection, old) if old
-    HireFire::Macro::Bunny.reinit_after_fork
+    HireFire::Macro::Bunny.release
   end
 
   def test_a_fork_reset_works_while_another_thread_holds_the_connection_lock
     holder = Thread.new { HireFire::Macro::Bunny.instance_variable_get(:@connection_mutex).synchronize { sleep } }
-    sleep(0.01) until holder.status == "sleep"
+    wait_until { holder.status == "sleep" }
 
     HireFire::Macro::Bunny.reinit_after_fork
 
@@ -350,28 +342,26 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_a_dropped_connection_raises_nothing_into_the_thread_that_opened_it
-    log_level, ENV["BUNNY_LOG_LEVEL"] = ENV["BUNNY_LOG_LEVEL"], "fatal"
-    with_connection(queue: :reuse_drop) do |_connection, _channel, queue|
-      proxy_url, drop, stop = start_amqp_proxy
-      outcome = Thread.new do
-        Thread.current.report_on_exception = false
-        HireFire::Macro::Bunny.job_queue_size(queue.name, amqp_url: proxy_url, reuse_connection: true)
-        session = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
-        drop.call
-        wait_for { !session.open? }
-        sleep 0.1
-        :undisturbed
-      end.value
+    with_env("BUNNY_LOG_LEVEL" => "fatal") do
+      with_connection(queue: :reuse_drop) do |_connection, _channel, queue|
+        proxy_url, drop, stop = start_amqp_proxy
+        outcome = Thread.new do
+          Thread.current.report_on_exception = false
+          HireFire::Macro::Bunny.job_queue_size(queue.name, amqp_url: proxy_url, reuse_connection: true)
+          session = HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
+          drop.call
+          wait_until { !session.open? }
+          sleep 0.1
+          :undisturbed
+        end.value
 
-      assert_equal :undisturbed, outcome
-      assert_size 0, queue.name, amqp_url: proxy_url, reuse_connection: true
-    ensure
-      HireFire::Macro::Bunny.release
-      stop&.call
+        assert_equal :undisturbed, outcome
+        assert_size 0, queue.name, amqp_url: proxy_url, reuse_connection: true
+      ensure
+        HireFire::Macro::Bunny.release
+        stop&.call
+      end
     end
-  ensure
-    ENV["BUNNY_LOG_LEVEL"] = log_level
-    HireFire::Macro::Bunny.release
   end
 
   def test_a_failed_sample_on_a_given_connection_leaves_the_reused_connection_open
@@ -488,7 +478,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     ::Bunny::Session.any_instance.stubs(:close).raises(::Bunny::Exception.new("close boom"))
     ::Bunny::Channel.any_instance.stubs(:queue).raises(::Bunny::AccessRefused.new("ACCESS_REFUSED", nil, nil))
 
-    assert_raises ::Bunny::AccessRefused do
+    assert_raises(::Bunny::AccessRefused) do
       HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL)
     end
   end
@@ -500,7 +490,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     connection.expects(:close).at_least_once
     ::Bunny.stubs(:new).returns(connection)
 
-    assert_raises ::Bunny::Exception do
+    assert_raises(::Bunny::Exception) do
       HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL)
     end
   end
@@ -510,7 +500,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     connection.stubs(:create_channel).raises(::Bunny::Exception.new("channel boom"))
     connection.expects(:close).never
 
-    assert_raises ::Bunny::Exception do
+    assert_raises(::Bunny::Exception) do
       HireFire::Macro::Bunny.job_queue_size(:default, connection: connection)
     end
   end
@@ -576,7 +566,7 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_deprecated_queue_method_without_queue_names_raises
-    assert_raises HireFire::Errors::MissingQueueError do
+    assert_raises(HireFire::Errors::MissingQueueError) do
       HireFire::Macro::Bunny.queue(amqp_url: AMQP_URL)
     end
   end
@@ -584,16 +574,14 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   def test_owned_connection_times_out_on_accepting_blackhole
     with_fast_sample_timeouts do
       url, stop_blackhole = start_amqp_blackhole
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       raised = nil
-      begin
+      elapsed = seconds_to do
         HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: url)
       rescue
         raised = $!
       end
-      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-      assert elapsed < 8, "sample parked for #{elapsed}s (#{raised.inspect})"
+      assert_operator elapsed, :<, 8, "sample parked for #{elapsed}s (#{raised.inspect})"
       refute_nil raised, "blackhole handshake must fail the sample"
       assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
     ensure
@@ -605,16 +593,14 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   def test_reused_connection_times_out_on_accepting_blackhole_and_drops_session
     with_fast_sample_timeouts do
       url, stop_blackhole = start_amqp_blackhole
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       raised = nil
-      begin
+      elapsed = seconds_to do
         HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: url, reuse_connection: true)
       rescue
         raised = $!
       end
-      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-      assert elapsed < 8, "sample parked for #{elapsed}s (#{raised.inspect})"
+      assert_operator elapsed, :<, 8, "sample parked for #{elapsed}s (#{raised.inspect})"
       refute_nil raised, "blackhole handshake must fail the sample"
       assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
     ensure
@@ -625,44 +611,40 @@ class HireFire::Macro::BunnyTest < Minitest::Test
 
   def test_acquire_connection_env_url_cascade
     keys = %w[AMQP_URL RABBITMQ_URL RABBITMQ_BIGWIG_URL CLOUDAMQP_URL]
-    saved = keys.to_h { |k| [k, ENV[k]] }
-    keys.each { |k| ENV.delete(k) }
+    with_env(keys.to_h { |key| [key, nil] }) do
+      ENV["AMQP_URL"] = "amqp://amqp.example/vhost"
+      ENV["RABBITMQ_URL"] = "amqp://rabbitmq.example/vhost"
+      ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
+      ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
+      expect_bunny_connection("amqp://amqp.example/vhost")
 
-    ENV["AMQP_URL"] = "amqp://amqp.example/vhost"
-    ENV["RABBITMQ_URL"] = "amqp://rabbitmq.example/vhost"
-    ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
-    ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
-    expect_bunny_connection("amqp://amqp.example/vhost")
+      keys.each { |key| ENV.delete(key) }
+      ENV["RABBITMQ_URL"] = "amqp://rabbitmq.example/vhost"
+      ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
+      ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
+      expect_bunny_connection("amqp://rabbitmq.example/vhost")
 
-    keys.each { |k| ENV.delete(k) }
-    ENV["RABBITMQ_URL"] = "amqp://rabbitmq.example/vhost"
-    ENV["RABBITMQ_BIGWIG_URL"] = "amqp://bigwig.example/vhost"
-    ENV["CLOUDAMQP_URL"] = "amqp://cloudamqp.example/vhost"
-    expect_bunny_connection("amqp://rabbitmq.example/vhost")
+      cascade = [
+        ["AMQP_URL", "amqp://amqp-only.example/vhost"],
+        ["RABBITMQ_URL", "amqp://rabbitmq-only.example/vhost"],
+        ["RABBITMQ_BIGWIG_URL", "amqp://bigwig-only.example/vhost"],
+        ["CLOUDAMQP_URL", "amqp://cloudamqp-only.example/vhost"]
+      ]
+      cascade.each do |set_key, url|
+        keys.each { |key| ENV.delete(key) }
+        ENV[set_key] = url
+        expect_bunny_connection(url)
+      end
 
-    cascade = [
-      ["AMQP_URL", "amqp://amqp-only.example/vhost"],
-      ["RABBITMQ_URL", "amqp://rabbitmq-only.example/vhost"],
-      ["RABBITMQ_BIGWIG_URL", "amqp://bigwig-only.example/vhost"],
-      ["CLOUDAMQP_URL", "amqp://cloudamqp-only.example/vhost"]
-    ]
-    cascade.each do |set_key, url|
-      keys.each { |k| ENV.delete(k) }
-      ENV[set_key] = url
-      expect_bunny_connection(url)
+      keys.each { |key| ENV.delete(key) }
+      ENV["AMQP_URL"] = ""
+      ENV["RABBITMQ_URL"] = "  "
+      ENV["CLOUDAMQP_URL"] = " amqp://cloudamqp.example/vhost "
+      expect_bunny_connection("amqp://cloudamqp.example/vhost")
+
+      keys.each { |key| ENV.delete(key) }
+      expect_bunny_connection("amqp://guest:guest@localhost:5672")
     end
-
-    keys.each { |k| ENV.delete(k) }
-    ENV["AMQP_URL"] = ""
-    ENV["RABBITMQ_URL"] = "  "
-    ENV["CLOUDAMQP_URL"] = " amqp://cloudamqp.example/vhost "
-    expect_bunny_connection("amqp://cloudamqp.example/vhost")
-
-    keys.each { |k| ENV.delete(k) }
-    expect_bunny_connection("amqp://guest:guest@localhost:5672")
-  ensure
-    keys.each { |k| ENV.delete(k) }
-    saved.each { |k, v| ENV[k] = v }
   end
 
   def test_the_connection_that_plan_samples_reuse_closes_when_the_library_is_reset
@@ -690,22 +672,19 @@ class HireFire::Macro::BunnyTest < Minitest::Test
          body: {job_queues: [{"name" => "worker", "strategy" => "jqs", "adapter" => "bunny", "queues" => [queue.name]}]}.to_json}
       end
       before = open_sessions
-      original_tick = HireFire::Dispatcher::Session::TICK
-      HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-      HireFire::Dispatcher::Session.const_set(:TICK, 0.01)
 
-      HireFire.configuration.dispatcher.start
-      wait_for { open_sessions == before + 1 }
-      granted = false
-      Timecop.travel(Time.now + 6)
-      wait_for { open_sessions == before }
+      with_const(HireFire::Dispatcher::Session, :TICK, 0.01) do
+        HireFire.configuration.dispatcher.start
+        wait_until { open_sessions == before + 1 }
+        granted = false
+        Timecop.travel(Time.now + 6)
+        wait_until { open_sessions == before }
 
-      assert HireFire.configuration.dispatcher.running?
-    ensure
-      Timecop.return
-      HireFire.configuration.stop_dispatcher(flush: false)
-      HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-      HireFire::Dispatcher::Session.const_set(:TICK, original_tick)
+        assert HireFire.configuration.dispatcher.running?
+      ensure
+        Timecop.return
+        HireFire.configuration.stop_dispatcher(flush: false)
+      end
     end
   end
 
@@ -720,16 +699,18 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       before = open_sessions
 
       HireFire.configuration.dispatcher.start
-      wait_for { open_sessions == before + 1 }
+      wait_until { open_sessions == before + 1 }
       HireFire.configuration.dispatcher.stop
 
-      wait_for { open_sessions == before }
+      wait_until { open_sessions == before }
     end
   end
 
   def test_release_without_a_reused_connection_does_nothing
     HireFire::Macro::Bunny.release
     HireFire::Macro::Bunny.release
+
+    assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
   end
 
   private
@@ -759,20 +740,14 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     assert_same fake, result
   end
 
-  def with_fast_sample_timeouts
-    options = HireFire::Macro::Bunny::SAMPLE_CONNECTION_OPTIONS
-    fast = options.merge(
+  def with_fast_sample_timeouts(&block)
+    fast = HireFire::Macro::Bunny::SAMPLE_CONNECTION_OPTIONS.merge(
       connection_timeout: 1,
       continuation_timeout: 300,
       read_timeout: 0.3,
       write_timeout: 0.3
     )
-    HireFire::Macro::Bunny.send(:remove_const, :SAMPLE_CONNECTION_OPTIONS)
-    HireFire::Macro::Bunny.const_set(:SAMPLE_CONNECTION_OPTIONS, fast)
-    yield
-  ensure
-    HireFire::Macro::Bunny.send(:remove_const, :SAMPLE_CONNECTION_OPTIONS)
-    HireFire::Macro::Bunny.const_set(:SAMPLE_CONNECTION_OPTIONS, options)
+    with_const(HireFire::Macro::Bunny, :SAMPLE_CONNECTION_OPTIONS, fast, &block)
   end
 
   def start_amqp_blackhole
@@ -864,15 +839,6 @@ class HireFire::Macro::BunnyTest < Minitest::Test
 
   def open_sessions
     ObjectSpace.each_object(::Bunny::Session).count { |session| session.instance_variable_get(:@status_mutex) && session.open? }
-  end
-
-  def wait_for(seconds = 3)
-    (seconds / 0.005).to_i.times do
-      return if yield
-
-      sleep(0.005)
-    end
-    flunk "the condition was not met within #{seconds} seconds"
   end
 
   def with_connection(options = {})

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/active_record_database"
 require "support/own_pool"
 require "good_job/version"
 
@@ -8,15 +9,13 @@ major_version = Gem::Version.new(::GoodJob::VERSION).segments[0]
 require_relative "../../env/rails_good_job_#{major_version}/config/environment"
 
 class HireFire::Macro::GoodJobTest < Minitest::Test
+  include ActiveRecordDatabase
   include OwnPool
 
   LATENCY_DELTA = 2
   PAUSE_READ = /\ASELECT "good_job_settings"\./
+  RETRIED_ENUM = 3
   DISCARDED_ENUM = 5
-
-  def retried_enum
-    3
-  end
 
   def setup
     super
@@ -99,7 +98,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
       performed_at: nil,
       finished_at: nil,
       scheduled_at: 1.minute.ago,
-      error_event: retried_enum
+      error_event: RETRIED_ENUM
     )
     assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
     mark_running(job_id, at: Time.now)
@@ -268,7 +267,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
       performed_at: nil,
       finished_at: nil,
       scheduled_at: 1.minute.ago,
-      error_event: retried_enum
+      error_event: RETRIED_ENUM
     )
     assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
     mark_running(job_id, at: Time.now)
@@ -308,7 +307,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     skip "GoodJob #{::GoodJob::VERSION} does not support error events" unless error_event_supported?
     discarded_id = Timecop.freeze(2.minutes.ago) { BasicJob.perform_later.job_id }
     Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
-    good_job_class.where(active_job_id: discarded_id).update_all(performed_at: nil, finished_at: nil, error_event: 5)
+    good_job_class.where(active_job_id: discarded_id).update_all(performed_at: nil, finished_at: nil, error_event: DISCARDED_ENUM)
 
     assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
     assert_in_delta 60, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
@@ -332,7 +331,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   end
 
   def test_error_event_support_follows_schema_not_version
-    return unless error_event_supported?
+    skip "GoodJob #{::GoodJob::VERSION} does not support error events" unless error_event_supported?
 
     id = BasicJob.perform_later.job_id
     good_job_class.where(active_job_id: id).update_all(
@@ -345,19 +344,6 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
 
     real_columns = good_job_class.column_names
     good_job_class.stubs(:column_names).returns(real_columns - ["error_event"])
-    assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default)
-  end
-
-  def test_deprecated_queue_method
-    BasicJob.perform_later
-    assert_equal 1, HireFire::Macro::GoodJob.queue(:default)
-  end
-
-  def test_deprecated_queue_includes_running
-    id = BasicJob.perform_later.job_id
-    mark_running(id, at: Time.now)
-
-    assert_equal 1, HireFire::Macro::GoodJob.queue(:default)
     assert_equal 1, HireFire::Macro::GoodJob.job_queue_size(:default)
   end
 
@@ -592,17 +578,17 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
         end
         assert_equal 1, reads
 
-        assert_equal 2, settings_reads(PAUSE_READ) {
+        reads = settings_reads(PAUSE_READ) do
           HireFire::Macro::GoodJob.job_queue_size
           HireFire::Macro::GoodJob.job_queue_latency
-        }
+        end
+        assert_equal 2, reads
       end
     end
 
     def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
       with_pauses do
         buffer = HireFire.configuration.buffer
-        buffer.flush
         mark_running(BasicJob.perform_later.job_id, at: 1.minute.ago)
         BasicJob.perform_later
         ::GoodJob::Setting.pause(queue: "default")
@@ -634,15 +620,8 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     ::GoodJob::Setting.create!(key: "pauses", value: {"queues" => [], "job_classes" => [], "labels" => []}.merge(pauses))
   end
 
-  def settings_reads(sql = /good_job_settings/)
-    reads = 0
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      reads += 1 if payload[:sql].match?(sql)
-    end
-    yield
-    reads
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber)
+  def settings_reads(sql = /good_job_settings/, &block)
+    capture_sql(&block).count { |statement| statement.match?(sql) }
   end
 
   def mark_started(job_id, at:)
@@ -686,17 +665,7 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
   end
 
   def prepare_database
-    db_config = Rails.configuration.database_configuration[Rails.env]
-
-    begin
-      ActiveRecord::Base.establish_connection(db_config)
-      ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new(Rails.root.join("db/migrate").to_s).migrate
-    rescue ActiveRecord::NoDatabaseError
-      ActiveRecord::Tasks::DatabaseTasks.create(db_config)
-      retry
-    end
-
+    prepare_active_record_database
     good_job_class.delete_all
     ::GoodJob::Setting.delete_all
   end

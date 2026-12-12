@@ -265,7 +265,7 @@ class HireFire::Macro::ResqueTest < Minitest::Test
   def test_job_queue_size_failing_job_retries
     Resque.enqueue(FailingJob)
 
-    assert_raises FailingJob::ExpectedError do
+    assert_raises(FailingJob::ExpectedError) do
       Resque::Job.reserve(:default).perform
     end
 
@@ -398,17 +398,6 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     end
   end
 
-  def stub_resque_const(name, value)
-    mod = HireFire::Macro::Resque
-    original = mod.const_get(name)
-    mod.send(:remove_const, name)
-    mod.const_set(name, value)
-    yield
-  ensure
-    mod.send(:remove_const, name)
-    mod.const_set(name, original)
-  end
-
   def test_all_queues_counts_delayed_payloads_for_unregistered_queues
     timestamp = Time.now.to_i - 10
     Resque.redis.zadd("delayed_queue_schedule", timestamp, timestamp)
@@ -420,17 +409,6 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     refute_includes Resque.queues, "never_registered"
     assert_equal 1, HireFire::Macro::Resque.job_queue_size
     assert_equal 0, HireFire::Macro::Resque.job_queue_size(:default)
-  end
-
-  def test_deprecated_queue_method
-    Resque.enqueue_to(:default, BasicJob)
-    assert_equal 1, HireFire::Macro::Resque.queue(:default)
-  end
-
-  def test_deprecated_queue_still_includes_working
-    enqueue_to_working_with_queue :default, BasicJob
-    assert_equal 1, HireFire::Macro::Resque.queue(:default)
-    assert_equal 1, HireFire::Macro::Resque.job_queue_size(:default)
   end
 
   def test_deprecated_queue_returns_what_job_queue_size_returns_for_each_call_shape
@@ -468,8 +446,6 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     assert_equal 0, Resque.size(:default)
     assert HireFire.configuration.dispatcher.running?
     assert_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
-  ensure
-    HireFire.reset
   end
 
   def self.next_id
@@ -478,6 +454,10 @@ class HireFire::Macro::ResqueTest < Minitest::Test
   end
 
   private
+
+  def stub_resque_const(name, value, &block)
+    with_const(HireFire::Macro::Resque, name, value, &block)
+  end
 
   class BasicJob
     def self.perform

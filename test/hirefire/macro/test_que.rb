@@ -1,19 +1,21 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/active_record_database"
 require "que"
 require "pg"
 
-class HireFire::Macro::QueTest < Minitest::Test
-  VERSION_QUE = Gem::Version.new(defined?(Que::Version) ? Que::Version : Que::VERSION)
-  VERSION_2_0_0 = Gem::Version.new("2.0.0")
-  LATENCY_DELTA = 2
+que_version = Gem::Version.new(defined?(Que::Version) ? Que::Version : Que::VERSION)
+if que_version < Gem::Version.new("2.0.0")
+  require_relative "../../env/rails_que_1/config/environment"
+else
+  require_relative "../../env/rails_que_2/config/environment"
+end
 
-  if VERSION_QUE < VERSION_2_0_0
-    require_relative "../../env/rails_que_1/config/environment"
-  else
-    require_relative "../../env/rails_que_2/config/environment"
-  end
+class HireFire::Macro::QueTest < Minitest::Test
+  include ActiveRecordDatabase
+
+  LATENCY_DELTA = 2
 
   def setup
     super
@@ -185,25 +187,9 @@ class HireFire::Macro::QueTest < Minitest::Test
     enqueue(job_options: {job_class: "BasicJob", run_at: Time.now - 5})
     Timecop.freeze(Time.now - 30) do
       latency = HireFire::Macro::Que.job_queue_latency
-      assert latency >= 0
+      assert_operator latency, :>=, 0
       assert_in_delta 5, latency, LATENCY_DELTA
     end
-  end
-
-  def test_deprecated_queue_method
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    assert_equal 1, HireFire::Macro::Que.queue(:default)
-  end
-
-  def test_deprecated_queue_method_without_queues_counts_all
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    enqueue(job_options: {job_class: "BasicJob", queue: "mailer", run_at: Time.now - 1})
-    assert_equal 2, HireFire::Macro::Que.queue
-  end
-
-  def test_deprecated_queue_method_with_special_character_queue_names
-    enqueue(job_options: {job_class: "BasicJob", queue: "o'brien", run_at: Time.now - 1})
-    assert_equal 1, HireFire::Macro::Que.queue(:"o'brien")
   end
 
   def test_deprecated_queue_returns_what_job_queue_size_returns_for_each_call_shape
@@ -219,16 +205,6 @@ class HireFire::Macro::QueTest < Minitest::Test
       assert_equal macro.job_queue_size(:default), macro.queue(:default)
       assert_equal macro.job_queue_size(:mailer), macro.queue("mailer")
       assert_equal macro.job_queue_size(:default, :mailer), macro.queue(:default, :mailer)
-    end
-  end
-
-  def test_deprecated_queue_method_counts_advisory_locked_and_excludes_future
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-    enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now + 100})
-    locked = enqueue(job_options: {job_class: "BasicJob", queue: "default", run_at: Time.now - 1})
-
-    with_advisory_lock(locked.que_attrs[:id]) do
-      assert_equal 2, HireFire::Macro::Que.queue(:default)
     end
   end
 
@@ -357,18 +333,7 @@ class HireFire::Macro::QueTest < Minitest::Test
   end
 
   def prepare_database
-    db_config = Rails.configuration.database_configuration[Rails.env]
-
-    begin
-      ActiveRecord::Base.establish_connection(db_config)
-      Que.connection = ::ActiveRecord
-      ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new(Rails.root.join("db/migrate").to_s).migrate
-    rescue ActiveRecord::NoDatabaseError
-      ActiveRecord::Tasks::DatabaseTasks.create(db_config)
-      retry
-    end
-
+    prepare_active_record_database { Que.connection = ::ActiveRecord }
     Que.execute("DELETE FROM que_jobs")
   end
 end

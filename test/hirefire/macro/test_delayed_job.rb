@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/active_record_database"
 require "support/own_pool"
 
 if defined?(ActiveRecord)
@@ -12,6 +13,7 @@ if defined?(Mongoid)
 end
 
 class HireFire::Macro::Delayed::JobTest < Minitest::Test
+  include ActiveRecordDatabase
   include OwnPool
 
   LATENCY_DELTA = 2
@@ -20,10 +22,11 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
     super
     if defined?(ActiveRecord)
       prepare_active_record_database
+      Delayed::Job.delete_all
     end
 
     if defined?(Mongoid)
-      prepare_mongoid_database
+      Delayed::Job.delete_all
     end
   end
 
@@ -58,16 +61,11 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
   if defined?(ActiveRecord)
     def test_job_queue_latency_reads_the_oldest_run_at_and_loads_no_job
       BasicJob.delay(queue: :default).perform
-      statements = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-
-      HireFire::Macro::Delayed::Job.job_queue_latency(:default)
+      statements = capture_sql { HireFire::Macro::Delayed::Job.job_queue_latency(:default) }
 
       reads = statements.grep(/delayed_jobs/)
       assert_equal 1, reads.size
       assert_match(/\ASELECT MIN\("delayed_jobs"\."run_at"\) FROM/, reads.first)
-    ensure
-      ActiveSupport::Notifications.unsubscribe(subscriber)
     end
   end
 
@@ -231,7 +229,7 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
   def test_raises_when_no_mapper_is_detected
     ::Delayed::Job.stubs(:ancestors).returns([Object])
 
-    error = assert_raises HireFire::Macro::Delayed::Job::MapperNotDetectedError do
+    error = assert_raises(HireFire::Macro::Delayed::Job::MapperNotDetectedError) do
       HireFire::Macro::Delayed::Job.job_queue_size
     end
     assert_equal "Unable to detect the appropriate mapper.", error.message
@@ -243,36 +241,6 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
 
       assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
     end
-  end
-
-  def test_deprecated_queue_method
-    BasicJob.delay(queue: :default).perform
-
-    if defined?(ActiveRecord)
-      assert_equal 1, HireFire::Macro::Delayed::Job.queue(:default, mapper: :active_record)
-    elsif defined?(Mongoid)
-      assert_equal 1, HireFire::Macro::Delayed::Job.queue(:default, mapper: :mongoid)
-    end
-  end
-
-  def test_deprecated_queue_method_counts_locked_jobs
-    BasicJob.delay(queue: :default).perform
-    BasicJob.delay(queue: :default).perform.update(locked_at: Time.now, locked_by: "worker-1")
-
-    mapper = defined?(ActiveRecord) ? :active_record : :mongoid
-
-    assert_equal 2, HireFire::Macro::Delayed::Job.queue(:default, mapper: mapper)
-  end
-
-  def test_deprecated_queue_method_with_priority_range
-    BasicJob.delay(queue: :default, priority: 1).perform
-    BasicJob.delay(queue: :default, priority: 5).perform
-
-    mapper = defined?(ActiveRecord) ? :active_record : :mongoid
-
-    assert_equal 1, HireFire::Macro::Delayed::Job.queue(mapper: mapper, min_priority: 3)
-    assert_equal 1, HireFire::Macro::Delayed::Job.queue(mapper: mapper, max_priority: 3)
-    assert_equal 2, HireFire::Macro::Delayed::Job.queue(mapper: mapper, min_priority: 0, max_priority: 10)
   end
 
   def test_deprecated_queue_method_reads_options_from_inside_a_list_of_queues
@@ -399,26 +367,5 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
     assert_equal 0, HireFire::Macro::Delayed::Job.job_queue_size(:default, skip_working: true)
     assert_equal 1, HireFire::Macro::Delayed::Job.job_queue_size(:default)
     assert_equal 0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
-  end
-
-  private
-
-  def prepare_active_record_database
-    db_config = Rails.configuration.database_configuration[Rails.env]
-
-    begin
-      ActiveRecord::Base.establish_connection(db_config)
-      ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new(Rails.root.join("db/migrate").to_s).migrate
-    rescue ActiveRecord::NoDatabaseError
-      ActiveRecord::Tasks::DatabaseTasks.create(db_config)
-      retry
-    end
-
-    Delayed::Job.delete_all
-  end
-
-  def prepare_mongoid_database
-    Delayed::Job.delete_all
   end
 end

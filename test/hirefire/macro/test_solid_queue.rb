@@ -1,16 +1,19 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/active_record_database"
 require "support/own_pool"
 require "solid_queue/version"
 
+major_version = Gem::Version.new(::SolidQueue::VERSION).segments[0]
+require_relative "../../env/rails_solid_queue_#{major_version}/config/environment"
+
 class HireFire::Macro::SolidQueueTest < Minitest::Test
+  include ActiveRecordDatabase
   include OwnPool
 
-  MAJOR_VERSION = Gem::Version.new(::SolidQueue::VERSION).segments[0]
-  require_relative "../../env/rails_solid_queue_#{MAJOR_VERSION}/config/environment"
-
   LATENCY_DELTA = 2
+  PAUSE_READ = /\ASELECT "solid_queue_pauses"\."queue_name" FROM/
 
   def setup
     super
@@ -43,25 +46,22 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   def test_the_paused_queues_are_read_once_in_a_round_and_on_every_call_outside_one
     BasicJob.perform_later
     BasicJob.set(queue: :mailer).perform_later
-    reads = 0
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      reads += 1 if payload[:sql].match?(/\ASELECT "solid_queue_pauses"."queue_name" FROM/)
+
+    in_round = capture_sql do
+      HireFire::Macro::SolidQueue.before_sample_job_queues
+      assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+      pause_queue("mailer")
+      assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
+      HireFire::Macro::SolidQueue.after_sample_job_queues
     end
+    assert_equal 1, in_round.count { |sql| sql.match?(PAUSE_READ) }
 
-    HireFire::Macro::SolidQueue.before_sample_job_queues
-    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
-    pause_queue("mailer")
-    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
-    HireFire::Macro::SolidQueue.after_sample_job_queues
-
-    assert_equal 1, reads
-    reads = 0
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
-    assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
-    assert_equal 2, reads
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber)
+    outside_round = capture_sql do
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
+      assert_equal 0, HireFire::Macro::SolidQueue.job_queue_size(:mailer)
+    end
+    assert_equal 2, outside_round.count { |sql| sql.match?(PAUSE_READ) }
   end
 
   def test_a_new_round_reads_the_paused_queues_again
@@ -95,18 +95,14 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     BasicJob.perform_later
     insert_claimed_job(BasicJob, queue: :mailer)
     ::SolidQueue::Queue.expects(:all).never
-    statements = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      statements << payload[:sql] if payload[:sql].include?("DISTINCT")
+    statements = capture_sql do
+      assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail*")
+      assert_operator HireFire::Macro::SolidQueue.job_queue_latency, :>=, 0
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mail*")
     end
 
-    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size(:"mail*")
-    assert_operator HireFire::Macro::SolidQueue.job_queue_latency, :>=, 0
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mail*")
-    assert_empty statements
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    assert_empty statements.select { |sql| sql.include?("DISTINCT") }
   end
 
   def test_a_wildcard_matches_the_characters_of_its_prefix_as_they_are
@@ -456,15 +452,11 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   def test_job_queue_working_reads_no_paused_queues
     insert_claimed_job(BasicJob)
     pause_queue(:default)
-    reads = 0
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      reads += 1 if payload[:sql].match?(/\ASELECT "solid_queue_pauses"."queue_name" FROM/)
+    statements = capture_sql do
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:default)
     end
 
-    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:default)
-    assert_equal 0, reads
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber)
+    assert_equal 0, statements.count { |sql| sql.match?(PAUSE_READ) }
   end
 
   def test_job_queue_working_expands_wildcards
@@ -491,7 +483,6 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
 
   def test_plan_execute_on_a_paused_queue_records_its_running_jobs_alone
     buffer = HireFire.configuration.buffer
-    buffer.flush
 
     insert_claimed_job(BasicJob)
     BasicJob.perform_later
@@ -512,17 +503,7 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
   private
 
   def prepare_database
-    db_config = Rails.configuration.database_configuration[Rails.env]
-
-    begin
-      ActiveRecord::Base.establish_connection(db_config)
-      ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new(Rails.root.join("db/migrate").to_s).migrate
-    rescue ActiveRecord::NoDatabaseError
-      ActiveRecord::Tasks::DatabaseTasks.create(db_config)
-      retry
-    end
-
+    prepare_active_record_database
     SolidQueue::Job.delete_all
     SolidQueue::Pause.delete_all
   end

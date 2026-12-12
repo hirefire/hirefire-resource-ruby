@@ -75,11 +75,10 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
 
   def test_the_running_jobs_are_read_without_the_old_name_of_the_work_set
     plant_running(queue: "default")
-    old_name = ::Sidekiq.send(:remove_const, :Workers)
 
-    assert_equal 1, Macro.job_queue_working(:default)
-  ensure
-    ::Sidekiq.const_set(:Workers, old_name) if old_name
+    without_const(::Sidekiq, :Workers) do
+      assert_equal 1, Macro.job_queue_working(:default)
+    end
   end
 
   def test_each_redis_of_a_round_has_running_jobs_of_its_own
@@ -475,18 +474,12 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
 
     Cache.begin_sample!
     HireFire::Clock.stubs(:monotonic).returns(100.0)
-    original_budget = Cache::WORKING_MEMBER_BUDGET
-    Cache.send(:remove_const, :WORKING_MEMBER_BUDGET)
-    Cache.const_set(:WORKING_MEMBER_BUDGET, 1)
-    workset.stubs(:each).multiple_yields(
-      ["p1", "t1", {"queue" => "default", "run_at" => 1}],
-      ["p1", "t2", {"queue" => "default", "run_at" => 1}]
-    )
-    assert_raises(HireFire::Errors::SampleIncompleteError) { Macro.job_queue_working(:default) }
-  ensure
-    if original_budget
-      Cache.send(:remove_const, :WORKING_MEMBER_BUDGET)
-      Cache.const_set(:WORKING_MEMBER_BUDGET, original_budget)
+    with_const(Cache, :WORKING_MEMBER_BUDGET, 1) do
+      workset.stubs(:each).multiple_yields(
+        ["p1", "t1", {"queue" => "default", "run_at" => 1}],
+        ["p1", "t2", {"queue" => "default", "run_at" => 1}]
+      )
+      assert_raises(HireFire::Errors::SampleIncompleteError) { Macro.job_queue_working(:default) }
     end
   end
 
@@ -501,7 +494,7 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     plant("schedule", queue: "default", age: 100)
     assert_equal 1, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
     holder = Thread.new { Cache.instance_variable_get(:@mutex).synchronize { sleep } }
-    sleep(0.01) until holder.status == "sleep"
+    wait_until { holder.status == "sleep" }
 
     Macro.reinit_after_fork
     plant("schedule", queue: "default", age: 90)
@@ -584,14 +577,8 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     ZrangeLog::CALLS.select { |key, _start| key == set_name }.map(&:last)
   end
 
-  def with_batch(size)
-    original = Cache::BATCH
-    Cache.send(:remove_const, :BATCH)
-    Cache.const_set(:BATCH, size)
-    yield
-  ensure
-    Cache.send(:remove_const, :BATCH)
-    Cache.const_set(:BATCH, original)
+  def with_batch(size, &block)
+    with_const(Cache, :BATCH, size, &block)
   end
 
   def plant(set_name, queue:, age: nil, at: nil)

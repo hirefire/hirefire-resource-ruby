@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "support/active_record_database"
 require "support/child_process"
 
 require_relative "../../env/rails_queue_classic_4/config/environment"
 
 class HireFire::Macro::QCTest < Minitest::Test
+  include ActiveRecordDatabase
   include ChildProcess
 
   LATENCY_DELTA = 2
@@ -66,19 +68,17 @@ class HireFire::Macro::QCTest < Minitest::Test
     QC::Queue.new("default").enqueue_at(1.minute.ago.to_i, "BasicJob.perform")
     QC::Queue.new("mailer").enqueue_at(2.minutes.ago.to_i, "BasicJob.perform")
     shared = ::QC.default_conn_adapter
-    ENV["QC_RAILS_DATABASE"] = "false"
-    ENV["QC_DATABASE_URL"] = database_url
-    ::QC.default_conn_adapter = nil
-    ActiveRecord::Base.expects(:connection_pool).never
+    with_a_database_of_its_own do
+      ::QC.default_conn_adapter = nil
+      ActiveRecord::Base.expects(:connection_pool).never
 
-    macro = HireFire::Macro::QC
-    assert_equal [2, 1], [macro.job_queue_size, macro.job_queue_size(:mailer)]
-    assert_equal 0, macro.job_queue_working
-    assert_in_delta 120, macro.job_queue_latency, LATENCY_DELTA
+      macro = HireFire::Macro::QC
+      assert_equal [2, 1], [macro.job_queue_size, macro.job_queue_size(:mailer)]
+      assert_equal 0, macro.job_queue_working
+      assert_in_delta 120, macro.job_queue_latency, LATENCY_DELTA
+    end
   ensure
     HireFire::Macro::QC.release
-    ENV["QC_RAILS_DATABASE"] = nil
-    ENV["QC_DATABASE_URL"] = nil
     ::QC.default_conn_adapter = shared
   end
 
@@ -290,11 +290,6 @@ class HireFire::Macro::QCTest < Minitest::Test
     assert_in_delta 60, HireFire::Macro::QC.job_queue_latency(:"a,b"), LATENCY_DELTA
   end
 
-  def test_deprecated_queue_method
-    QC::Queue.new("default").enqueue("BasicJob.perform")
-    assert_equal 1, HireFire::Macro::QC.queue
-  end
-
   def test_deprecated_queue_method_samples_the_default_queue_without_an_argument
     QC::Queue.new("default").enqueue("BasicJob.perform")
     QC::Queue.new("mailer").enqueue("BasicJob.perform")
@@ -364,7 +359,7 @@ class HireFire::Macro::QCTest < Minitest::Test
     assert_equal 0, HireFire::Macro::QC.job_queue_working(:default)
     assert_equal 1, HireFire::Macro::QC.job_queue_size(skip_working: true)
     assert_equal 1, HireFire::Macro::QC.job_queue_size
-    assert_in_delta 60, HireFire::Macro::QC.job_queue_latency, 2
+    assert_in_delta 60, HireFire::Macro::QC.job_queue_latency, LATENCY_DELTA
   end
 
   def test_a_locked_job_that_names_no_backend_counts_as_waiting
@@ -373,7 +368,7 @@ class HireFire::Macro::QCTest < Minitest::Test
 
     assert_equal 0, HireFire::Macro::QC.job_queue_working
     assert_equal 1, HireFire::Macro::QC.job_queue_size(skip_working: true)
-    assert_in_delta 60, HireFire::Macro::QC.job_queue_latency, 2
+    assert_in_delta 60, HireFire::Macro::QC.job_queue_latency, LATENCY_DELTA
   end
 
   def test_job_queue_size_releases_the_active_record_connection
@@ -394,13 +389,8 @@ class HireFire::Macro::QCTest < Minitest::Test
 
   private
 
-  def with_a_database_of_its_own
-    ENV["QC_RAILS_DATABASE"] = "false"
-    ENV["QC_DATABASE_URL"] = database_url
-    yield
-  ensure
-    ENV["QC_RAILS_DATABASE"] = nil
-    ENV["QC_DATABASE_URL"] = nil
+  def with_a_database_of_its_own(&block)
+    with_env({"QC_RAILS_DATABASE" => "false", "QC_DATABASE_URL" => database_url}, &block)
   end
 
   def own_connections
@@ -412,12 +402,8 @@ class HireFire::Macro::QCTest < Minitest::Test
   end
 
   def settled_own_connections(expected)
-    200.times do
-      break if own_connections == expected
-
-      sleep(0.01)
-    end
-    own_connections
+    wait_until(2) { own_connections == expected }
+    expected
   end
 
   def database_url
@@ -434,17 +420,7 @@ class HireFire::Macro::QCTest < Minitest::Test
   end
 
   def prepare_database
-    db_config = Rails.configuration.database_configuration[Rails.env]
-
-    begin
-      ActiveRecord::Base.establish_connection(db_config)
-      ActiveRecord::Migration.verbose = false
-      ActiveRecord::MigrationContext.new(Rails.root.join("db/migrate").to_s).migrate
-    rescue ActiveRecord::NoDatabaseError
-      ActiveRecord::Tasks::DatabaseTasks.create(db_config)
-      retry
-    end
-
+    prepare_active_record_database
     QC::Queue.new("default").conn_adapter.execute("DELETE FROM #{::QC.table_name}")
   end
 end

@@ -26,13 +26,6 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert HireFire::Plan.any_library_loaded?
   end
 
-  def flush_sidekiq_redis
-    Sidekiq.redis do |connection|
-      connection.call("flushdb")
-      connection.call("script", "flush")
-    end
-  end
-
   def test_job_queue_latency_without_jobs
     latency = HireFire::Macro::Sidekiq.job_queue_latency
     assert_float_seconds latency
@@ -135,7 +128,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_job_queue_latency_without_timestamps_is_zero
     plant_queue_job("default", enqueued_at: nil, created_at: nil)
 
-    assert_in_delta 0.0, HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_retries: true, skip_scheduled: true), 0.001
+    assert_in_delta 0.0, enqueued_only_latency(:default), 0.001
   end
 
   def test_job_queue_latency_falls_back_to_created_at
@@ -325,14 +318,14 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
       schedule_size_options = {skip_retries: true, skip_working: true}
       assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, **schedule_size_options)
       latency = HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_retries: true)
-      assert_kind_of Float, latency
+      assert_float_seconds latency
       assert_in_delta 0, latency, LATENCY_DELTA
 
       plant_sorted_set_job("retry", score: frozen.to_i, enqueued_at: frozen.to_f, created_at: frozen.to_f)
       retry_size_options = {skip_scheduled: true, skip_working: true}
       assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, **retry_size_options)
       retry_latency = HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_scheduled: true)
-      assert_kind_of Float, retry_latency
+      assert_float_seconds retry_latency
       assert_in_delta 0, retry_latency, LATENCY_DELTA
     end
   end
@@ -438,11 +431,10 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
   def test_the_running_count_of_all_queues_does_not_need_the_old_name_of_the_work_set
     enqueue_working(queue: "default")
     enqueue_working(queue: "mailer")
-    old_name = ::Sidekiq.send(:remove_const, :Workers)
 
-    assert_equal 2, HireFire::Macro::Sidekiq.job_queue_working
-  ensure
-    ::Sidekiq.const_set(:Workers, old_name) if old_name
+    without_const(::Sidekiq, :Workers) do
+      assert_equal 2, HireFire::Macro::Sidekiq.job_queue_working
+    end
   end
 
   def test_working_named_queue_filter_when_skip_working_false
@@ -658,17 +650,6 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 3, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, **positive_cap)
   end
 
-  def test_server_lookup_skips_corrupt_due_members
-    plant_sorted_set_job("schedule", score: Time.now.to_i - 100, enqueued_at: Time.now.to_f)
-    Sidekiq.redis do |connection|
-      connection.call("zadd", "schedule", Time.now.to_i - 90, "not-json")
-    end
-
-    options = {skip_retries: true, skip_working: true}
-    assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, **options)
-    assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(server: true, **options)
-  end
-
   def test_a_due_member_that_is_json_but_no_job_is_skipped_for_named_and_all_queues
     %w[schedule retry].each do |set|
       plant_sorted_set_job(set, score: Time.now.to_i - 100, enqueued_at: Time.now.to_f)
@@ -811,18 +792,6 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 2, HireFire::Macro::Sidekiq.job_queue_size(server: true, **options)
   end
 
-  def test_deprecated_queue_method
-    populate_queue
-
-    assert_equal 4, HireFire::Macro::Sidekiq.queue(:default)
-    assert_equal 5, HireFire::Macro::Sidekiq.queue(:default, :critical)
-    assert_equal 4, HireFire::Macro::Sidekiq.queue(:default, :critical, skip_scheduled: true)
-    assert_equal 4, HireFire::Macro::Sidekiq.queue(:default, :critical, skip_retries: true)
-    assert_equal 4, HireFire::Macro::Sidekiq.queue(:default, :critical, skip_working: true)
-    assert_equal 5, HireFire::Macro::Sidekiq.queue(:default, :critical, skip_working: false)
-    assert_equal 5, HireFire::Macro::Sidekiq.queue(:default, :critical, skip_working: nil)
-  end
-
   def test_deprecated_queue_method_without_queues_reads_the_busy_total
     enqueue
     enqueue queue: "critical"
@@ -854,6 +823,8 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal macro.job_queue_size(:default, skip_scheduled: true), macro.queue(:default, skip_scheduled: true)
     assert_equal macro.job_queue_size(:default, skip_retries: true), macro.queue(:default, skip_retries: true)
     assert_equal macro.job_queue_size(:default, skip_working: true), macro.queue(:default, skip_working: true)
+    assert_equal macro.job_queue_size(:default, :critical, skip_working: false), macro.queue(:default, :critical, skip_working: false)
+    assert_equal macro.job_queue_size(:default, :critical, skip_working: nil), macro.queue(:default, :critical, skip_working: nil)
     assert_equal macro.job_queue_size(:default, max_scheduled: 2), macro.queue(:default, max_scheduled: 2)
     assert_equal macro.job_queue_size(:default, max_scheduled: 2), macro.queue([:default], {max_scheduled: 2})
     assert_equal macro.job_queue_size(skip_scheduled: true, skip_retries: true), macro.queue(skip_scheduled: true, skip_retries: true)
@@ -1019,10 +990,10 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     enqueue_scheduled(queue: "mailer", at: Time.now.to_i - 10)
 
     stub_due_cache_const(:WALK_MEMBER_BUDGET, 5) do
-      assert_in_delta 60, HireFire::Macro::Sidekiq.job_queue_latency(:mailer, skip_retries: true), 2
-      assert_in_delta 60, HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_retries: true), 2
+      assert_in_delta 60, HireFire::Macro::Sidekiq.job_queue_latency(:mailer, skip_retries: true), LATENCY_DELTA
+      assert_in_delta 60, HireFire::Macro::Sidekiq.job_queue_latency(:default, skip_retries: true), LATENCY_DELTA
     end
-    assert_in_delta 10, HireFire::Macro::Sidekiq.job_queue_latency(:mailer, skip_retries: true), 2
+    assert_in_delta 10, HireFire::Macro::Sidekiq.job_queue_latency(:mailer, skip_retries: true), LATENCY_DELTA
   end
 
   def test_a_walk_past_the_time_budget_counts_every_member_it_did_not_read
@@ -1056,7 +1027,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
       HireFire::Macro::Sidekiq::DueCache.end_sample!(wave)
 
       assert_equal [20, 16, 16], sizes
-      assert_in_delta 60, latency, 2
+      assert_in_delta 60, latency, LATENCY_DELTA
       assert_equal 1, calls
     end
   end
@@ -1079,8 +1050,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
   def test_plan_records_the_upper_bound_when_the_named_walk_budget_is_exceeded
     20.times { enqueue_scheduled(at: Time.now.to_i - 60) }
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     stub_due_cache_const(:WALK_MEMBER_BUDGET, 5) do
       sample_plan(
         "name" => "worker",
@@ -1120,6 +1090,13 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
   private
 
+  def flush_sidekiq_redis
+    Sidekiq.redis do |connection|
+      connection.call("flushdb")
+      connection.call("script", "flush")
+    end
+  end
+
   def zrange_calls
     Sidekiq.redis { |connection| connection.call("info", "commandstats") }[/cmdstat_zrange:calls=(\d+)/, 1].to_i
   end
@@ -1142,15 +1119,8 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     end
   end
 
-  def stub_due_cache_const(name, value)
-    cache = HireFire::Macro::Sidekiq::DueCache
-    original = cache.const_get(name)
-    cache.send(:remove_const, name)
-    cache.const_set(name, value)
-    yield
-  ensure
-    cache.send(:remove_const, name)
-    cache.const_set(name, original)
+  def stub_due_cache_const(name, value, &block)
+    with_const(HireFire::Macro::Sidekiq::DueCache, name, value, &block)
   end
 
   class SampleWorker
@@ -1261,7 +1231,7 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
 
     payload = job.item
 
-    payload["failed_at"] = if Gem::Version.new(::Sidekiq::VERSION) >= Gem::Version.new("8.0.0")
+    payload["failed_at"] = if sidekiq_8?
       Time.now.to_i * 1000
     else
       Time.now.to_i

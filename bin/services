@@ -13,15 +13,22 @@ require_docker() {
   fi
 }
 
+all_running() {
+  running="$(compose ps --status running --services)"
+  for service in postgres mongodb redis rabbitmq; do
+    printf '%s\n' "$running" | grep -qx "$service" || return 1
+  done
+}
+
 up() {
   require_docker
 
-  if [ -z "$(compose ps --status running --quiet)" ]; then
-    compose up -d --wait
-    started=1
-  else
+  if all_running; then
     echo "Already up."
     started=0
+  else
+    compose up -d --wait
+    started=1
   fi
 
   postgres_port="$(compose port postgres 5432 | cut -d: -f2)"

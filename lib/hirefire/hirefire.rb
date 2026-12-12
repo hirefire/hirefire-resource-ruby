@@ -96,7 +96,7 @@ module HireFire
 
   def watch_handoffs
     thread = Thread.new do
-      sleep(Dispatcher::TICK) until handoffs_settled?
+      sleep(Dispatcher::Session::TICK) until handoffs_settled?
     rescue => e
       HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
       Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{Log.format_error(e)}")

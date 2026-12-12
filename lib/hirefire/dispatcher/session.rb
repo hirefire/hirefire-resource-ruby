@@ -7,6 +7,14 @@ require_relative "failure_log"
 module HireFire
   class Dispatcher
     class Session
+      PAYLOAD_SIZE_LIMIT = 131_072
+      DEFAULT_DISPATCH_FREQUENCY = 1
+      MAX_DISPATCH_FREQUENCY = 30
+      BACKOFF_DOUBLINGS = 5
+      SAMPLE_ROUND_LIMIT = 60
+      TICK = 1
+      PREFORK_WAIT = 1
+
       def initialize(configuration, after: nil)
         @configuration = configuration
         @predecessor = after

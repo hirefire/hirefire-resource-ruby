@@ -83,7 +83,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
 
     Timecop.freeze(Time.at(1150)) { session.report }
     keys = bodies[4][0].dig("metrics", "rqt").keys.map(&:to_i)
-    assert_equal 1150 - HireFire::Dispatcher::RQT_BACKFILL_LIMIT, keys.min
+    assert_equal 1150 - HireFire::Dispatcher::Payload::RQT_BACKFILL_LIMIT, keys.min
     assert_equal 1150, keys.max
   end
 
@@ -224,9 +224,9 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     stub_request(:post, "https://data.hirefire.io/metrics/ingest")
       .to_return(status: 200, headers: {"HireFire-Dispatch-Frequency" => "999"})
     Timecop.freeze(Time.at(1000)) { session.report }
-    Timecop.freeze(Time.at(1000 + HireFire::Dispatcher::MAX_DISPATCH_FREQUENCY - 1)) { session.report }
+    Timecop.freeze(Time.at(1000 + HireFire::Dispatcher::Session::MAX_DISPATCH_FREQUENCY - 1)) { session.report }
     assert_requested(:post, "https://data.hirefire.io/metrics/ingest", times: 1)
-    Timecop.freeze(Time.at(1000 + HireFire::Dispatcher::MAX_DISPATCH_FREQUENCY)) { session.report }
+    Timecop.freeze(Time.at(1000 + HireFire::Dispatcher::Session::MAX_DISPATCH_FREQUENCY)) { session.report }
     assert_requested(:post, "https://data.hirefire.io/metrics/ingest", times: 2)
 
     %w[0 nonsense].each do |bad|
@@ -313,7 +313,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
 
   def test_oversized_payload_limit_drop_and_watermark_advance
     ENV["DYNO"] = "web.1"
-    limit = HireFire::Dispatcher::PAYLOAD_SIZE_LIMIT
+    limit = HireFire::Dispatcher::Session::PAYLOAD_SIZE_LIMIT
     ingest = stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
 
     Timecop.freeze(Time.at(1000)) do
@@ -337,7 +337,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
   end
 
   def test_sample_trace_attachment_stripping_413_clear_and_concurrent_round
-    limit = HireFire::Dispatcher::PAYLOAD_SIZE_LIMIT
+    limit = HireFire::Dispatcher::Session::PAYLOAD_SIZE_LIMIT
     stub_lease(granted: true, trace: true)
     bodies = []
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do |request|
@@ -420,7 +420,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
   def test_out_of_range_values_omitted_and_logged_escaped_once
     ENV["DYNO"] = "web.1"
     bodies = capture_ingest_bodies
-    limit = HireFire::Dispatcher::METRIC_VALUE_LIMIT
+    limit = HireFire::Dispatcher::Payload::METRIC_VALUE_LIMIT
 
     Timecop.freeze(Time.at(1000)) { session.report }
     Timecop.freeze(Time.at(1001)) do
@@ -543,7 +543,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     @session = nil
     lease = stub_lease(granted: true)
     HireFire.configuration.dyno(:worker) do
-      Timecop.freeze(Time.now + HireFire::Dispatcher::SAMPLE_ROUND_LIMIT + 1)
+      Timecop.freeze(Time.now + HireFire::Dispatcher::Session::SAMPLE_ROUND_LIMIT + 1)
       3.times { session.renew }
       42
     end
@@ -564,7 +564,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     stub_lease(granted: true)
     bodies = capture_ingest_bodies
     HireFire.configuration.dyno(:worker) do
-      Timecop.freeze(Time.now + HireFire::Dispatcher::SAMPLE_ROUND_LIMIT)
+      Timecop.freeze(Time.now + HireFire::Dispatcher::Session::SAMPLE_ROUND_LIMIT)
       session.renew
       42
     end

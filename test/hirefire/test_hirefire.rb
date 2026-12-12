@@ -102,9 +102,9 @@ class HireFireTest < Minitest::Test
         "HireFire-Lease-Granted" => "true",
         "HireFire-Sample-Frequency" => "15"
       }, body: {version: 1, job_queues: [{name: "worker", strategy: "jql", adapter: nil, queues: [], options: {}}]}.to_json)
-    original_tick = HireFire::Dispatcher::TICK
-    HireFire::Dispatcher.send(:remove_const, :TICK)
-    HireFire::Dispatcher.const_set(:TICK, 0.01)
+    original_tick = HireFire::Dispatcher::Session::TICK
+    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+    HireFire::Dispatcher::Session.const_set(:TICK, 0.01)
 
     HireFire.boot
     assert HireFire.configuration.dispatcher.running?
@@ -120,8 +120,8 @@ class HireFireTest < Minitest::Test
     assert_equal 42, bodies.dig(0, 0, "metrics", "jql")&.values&.first
     assert_equal "worker", bodies.dig(0, 0, "name")
   ensure
-    HireFire::Dispatcher.send(:remove_const, :TICK)
-    HireFire::Dispatcher.const_set(:TICK, original_tick)
+    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+    HireFire::Dispatcher::Session.const_set(:TICK, original_tick)
   end
 
   def test_boot_returns_for_a_name_variable_that_is_not_valid_utf8
@@ -832,13 +832,13 @@ class HireFireTest < Minitest::Test
   end
 
   def with_tick(seconds)
-    original = HireFire::Dispatcher::TICK
-    HireFire::Dispatcher.send(:remove_const, :TICK)
-    HireFire::Dispatcher.const_set(:TICK, seconds)
+    original = HireFire::Dispatcher::Session::TICK
+    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+    HireFire::Dispatcher::Session.const_set(:TICK, seconds)
     yield
   ensure
-    HireFire::Dispatcher.send(:remove_const, :TICK)
-    HireFire::Dispatcher.const_set(:TICK, original)
+    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+    HireFire::Dispatcher::Session.const_set(:TICK, original)
   end
 
   def wait_until(seconds = 3)

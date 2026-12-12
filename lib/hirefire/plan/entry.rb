@@ -55,7 +55,7 @@ module HireFire
       end
 
       def source
-        @macro.plan_source(**options)
+        @macro.plan_source(**connection_options)
       end
 
       def truncated?
@@ -66,12 +66,12 @@ module HireFire
         @macro.public_send(METHODS.fetch(@strategy), *queues, **options)
       end
 
-      def working?
+      def samples_working?
         @macro.respond_to?(:job_queue_working) && (@strategy == Strategy::JQL || options[:skip_working] == true)
       end
 
       def working
-        @macro.job_queue_working(*queues)
+        @macro.job_queue_working(*queues, **connection_options)
       end
 
       private
@@ -93,7 +93,11 @@ module HireFire
       end
 
       def options
-        @options ||= @macro.plan_options(@strategy, @raw["options"]).merge(@macro.plan_connection_options)
+        @options ||= @macro.plan_options(@strategy, @raw["options"]).merge(connection_options)
+      end
+
+      def connection_options
+        @connection_options ||= @macro.plan_connection_options
       end
 
       def valid_queues

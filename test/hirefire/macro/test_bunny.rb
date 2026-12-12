@@ -690,9 +690,9 @@ class HireFire::Macro::BunnyTest < Minitest::Test
          body: {job_queues: [{"name" => "worker", "strategy" => "jqs", "adapter" => "bunny", "queues" => [queue.name]}]}.to_json}
       end
       before = open_sessions
-      original_tick = HireFire::Dispatcher::TICK
-      HireFire::Dispatcher.send(:remove_const, :TICK)
-      HireFire::Dispatcher.const_set(:TICK, 0.01)
+      original_tick = HireFire::Dispatcher::Session::TICK
+      HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+      HireFire::Dispatcher::Session.const_set(:TICK, 0.01)
 
       HireFire.configuration.dispatcher.start
       wait_for { open_sessions == before + 1 }
@@ -704,8 +704,8 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     ensure
       Timecop.return
       HireFire.configuration.stop_dispatcher(flush: false)
-      HireFire::Dispatcher.send(:remove_const, :TICK)
-      HireFire::Dispatcher.const_set(:TICK, original_tick)
+      HireFire::Dispatcher::Session.send(:remove_const, :TICK)
+      HireFire::Dispatcher::Session.const_set(:TICK, original_tick)
     end
   end
 

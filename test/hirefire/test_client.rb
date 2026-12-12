@@ -110,7 +110,7 @@ class HireFire::ClientTest < Minitest::Test
     assert_equal 5, first.read_timeout
     assert_equal 5, first.write_timeout
     assert_equal 60, first.keep_alive_timeout
-    assert_operator first.keep_alive_timeout, :>, HireFire::Dispatcher::MAX_DISPATCH_FREQUENCY
+    assert_operator first.keep_alive_timeout, :>, HireFire::Dispatcher::Session::MAX_DISPATCH_FREQUENCY
   end
 
   def test_raises_on_timeout_and_transport_errors

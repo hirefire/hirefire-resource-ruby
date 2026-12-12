@@ -3,6 +3,8 @@
 module HireFire
   class Dispatcher
     class FailureLog
+      INTERVAL = 60
+
       attr_reader :count
 
       def initialize(label, configuration)
@@ -19,7 +21,7 @@ module HireFire
       def record(message)
         @count += 1
         now = Clock.monotonic
-        return if @logged_at && now - @logged_at < FAILURE_LOG_INTERVAL
+        return if @logged_at && now - @logged_at < INTERVAL
 
         @logged_at = now
         attempts = " (#{@count} failed attempts in a row)" if @count > 1

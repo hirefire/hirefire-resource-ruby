@@ -2,17 +2,7 @@
 
 module HireFire
   class Dispatcher
-    RQT_BACKFILL_LIMIT = 60
-    PAYLOAD_SIZE_LIMIT = 131_072
-    METRIC_VALUE_LIMIT = 1e15
-    DEFAULT_DISPATCH_FREQUENCY = 1
-    MAX_DISPATCH_FREQUENCY = 30
-    BACKOFF_DOUBLINGS = 5
-    FAILURE_LOG_INTERVAL = 60
-    SAMPLE_ROUND_LIMIT = 60
     JOIN_TIMEOUT = 5
-    TICK = 1
-    PREFORK_WAIT = 1
 
     def initialize(configuration)
       @configuration = configuration

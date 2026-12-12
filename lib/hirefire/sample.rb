@@ -6,17 +6,13 @@ module HireFire
 
     TEXT = /\A[ \t\r\n]*([0-9]+(?:\.[0-9]+)?)[ \t\r\n]*\z/
 
-    def valid?(value)
-      number = coerce(value)
-      !number.nil? && number.finite? && number >= 0
-    end
-
     def coerce(value)
-      case value
+      number = case value
       when Integer then value
       when String then parse(value)
       when Numeric then value.to_f if value.real?
       end
+      number if !number.nil? && number.finite? && number >= 0
     end
 
     def format(value)

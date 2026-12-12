@@ -142,12 +142,25 @@ class HireFire::Plan::EntryTest < Minitest::Test
     counting.define_singleton_method(:plan_options) { |strategy, options| extract_plan_options(strategy, options, "jqs" => {"skip_working" => :boolean}) }
 
     with_plan_adapters("sidekiq" => counting, "bunny" => loaded) do
-      assert entry("strategy" => "jql").working?
-      assert entry("options" => {"skip_working" => true}).working?
-      refute entry.working?
-      refute entry("options" => {"skip_working" => false}).working?
-      refute entry("adapter" => "bunny", "strategy" => "jql").working?
+      assert entry("strategy" => "jql").samples_working?
+      assert entry("options" => {"skip_working" => true}).samples_working?
+      refute entry.samples_working?
+      refute entry("options" => {"skip_working" => false}).samples_working?
+      refute entry("adapter" => "bunny", "strategy" => "jql").samples_working?
       assert_equal 3, entry("strategy" => "jql").working
+    end
+
+    working_calls = []
+    connected = plan_adapter({})
+    connected.define_singleton_method(:job_queue_working) do |*queues, **options|
+      working_calls << [queues, options]
+      2
+    end
+    connected.define_singleton_method(:plan_connection_options) { {amqp_url: "amqp://broker"} }
+
+    with_plan_adapters("sidekiq" => connected) do
+      assert_equal 2, entry("strategy" => "jql", "queues" => ["default"]).working
+      assert_equal [[["default"], {amqp_url: "amqp://broker"}]], working_calls
     end
   end
 

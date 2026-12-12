@@ -55,7 +55,7 @@ class HireFire::Dispatcher::PayloadTest < Minitest::Test
   end
 
   def test_liveness_reaches_back_no_further_than_the_backfill_limit
-    limit = HireFire::Dispatcher::RQT_BACKFILL_LIMIT
+    limit = HireFire::Dispatcher::Payload::RQT_BACKFILL_LIMIT
     assert_equal 60, limit
 
     Timecop.freeze(Time.at(2000)) do
@@ -132,7 +132,7 @@ class HireFire::Dispatcher::PayloadTest < Minitest::Test
   end
 
   def test_a_value_at_the_limit_is_sent_and_a_value_over_it_or_under_zero_is_left_out_and_reported
-    limit = HireFire::Dispatcher::METRIC_VALUE_LIMIT
+    limit = HireFire::Dispatcher::Payload::METRIC_VALUE_LIMIT
     assert_equal 1e15, limit
     omitted = []
     data = {

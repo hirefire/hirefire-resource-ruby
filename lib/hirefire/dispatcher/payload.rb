@@ -5,6 +5,9 @@ module HireFire
     module Payload
       extend self
 
+      RQT_BACKFILL_LIMIT = 60
+      METRIC_VALUE_LIMIT = 1e15
+
       def build(data, liveness:, since:, trace:, open_until: nil, &omitted)
         series = {}
         watermark = nil

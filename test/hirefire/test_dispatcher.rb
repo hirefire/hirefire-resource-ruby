@@ -13,7 +13,7 @@ class HireFire::DispatcherTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     WebMock.reset_executed_requests!
     HireFire.configuration.logger = Logger.new(log)
-    @prefork_wait = HireFire::Dispatcher::PREFORK_WAIT
+    @prefork_wait = HireFire::Dispatcher::Session::PREFORK_WAIT
     set_prefork_wait(0)
   end
 
@@ -378,7 +378,7 @@ class HireFire::DispatcherTest < Minitest::Test
     ingest = stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     dispatcher = configure_web_and_workers
 
-    with_dispatcher_const(:PREFORK_WAIT, 0.25) do
+    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 0.25) do
       assert dispatcher.start
       sleep(0.08)
       assert_not_requested lease
@@ -388,7 +388,7 @@ class HireFire::DispatcherTest < Minitest::Test
     end
 
     WebMock.reset_executed_requests!
-    with_dispatcher_const(:PREFORK_WAIT, 5) do
+    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 5) do
       assert dispatcher.start
       seconds = seconds_to { assert dispatcher.stop(flush: false) }
       assert_operator seconds, :<, 1
@@ -398,7 +398,7 @@ class HireFire::DispatcherTest < Minitest::Test
     end
 
     HireFire.configuration.mark_http_active!
-    with_dispatcher_const(:PREFORK_WAIT, 5) do
+    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 5) do
       assert dispatcher.start
       wait_until { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
       dispatcher.stop
@@ -409,7 +409,7 @@ class HireFire::DispatcherTest < Minitest::Test
     ENV["DYNO"] = "worker.1"
     WebMock.reset_executed_requests!
     dispatcher = configure_workers_only
-    with_dispatcher_const(:PREFORK_WAIT, 5) do
+    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 5) do
       assert dispatcher.start
       wait_until { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
       dispatcher.stop
@@ -509,8 +509,8 @@ class HireFire::DispatcherTest < Minitest::Test
   private
 
   def set_prefork_wait(seconds)
-    HireFire::Dispatcher.send(:remove_const, :PREFORK_WAIT)
-    HireFire::Dispatcher.const_set(:PREFORK_WAIT, seconds)
+    HireFire::Dispatcher::Session.send(:remove_const, :PREFORK_WAIT)
+    HireFire::Dispatcher::Session.const_set(:PREFORK_WAIT, seconds)
   end
 
   def stub_lease(granted: false)
@@ -563,17 +563,21 @@ class HireFire::DispatcherTest < Minitest::Test
     Time.now - started
   end
 
-  def with_dispatcher_const(name, value)
-    original = HireFire::Dispatcher.const_get(name)
-    HireFire::Dispatcher.send(:remove_const, name)
-    HireFire::Dispatcher.const_set(name, value)
+  def with_const(owner, name, value)
+    original = owner.const_get(name)
+    owner.send(:remove_const, name)
+    owner.const_set(name, value)
     yield
   ensure
-    HireFire::Dispatcher.send(:remove_const, name)
-    HireFire::Dispatcher.const_set(name, original)
+    owner.send(:remove_const, name)
+    owner.const_set(name, original)
+  end
+
+  def with_dispatcher_const(name, value, &block)
+    with_const(HireFire::Dispatcher, name, value, &block)
   end
 
   def with_tick(seconds, &block)
-    with_dispatcher_const(:TICK, seconds, &block)
+    with_const(HireFire::Dispatcher::Session, :TICK, seconds, &block)
   end
 end

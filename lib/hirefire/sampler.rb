@@ -71,15 +71,15 @@ module HireFire
       end
 
       record("Plan sampler", entry.name, entry.strategy, live) { entry.call }
-      record("Plan working sampler", entry.name, Strategy::WRK, live) { entry.working } if entry.working?
+      record("Plan working sampler", entry.name, Strategy::WRK, live) { entry.working } if entry.samples_working?
     end
 
     def record(label, name, strategy, live)
       value = yield
       return unless live.call
 
-      if Sample.valid?(value)
-        @configuration.buffer.sample(name, strategy, Sample.coerce(value))
+      if (number = Sample.coerce(value))
+        @configuration.buffer.sample(name, strategy, number)
       else
         Log.safe(logger, :error, "[HireFire] #{label} for #{Log.quote(name)} returned " \
           "#{Sample.format(value)}, expected a non-negative number. Sample dropped.")

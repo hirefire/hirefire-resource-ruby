@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Job metrics are pushed to HireFire instead of being read from an HTTP poll of the app.
 - Worker libraries configured in the HireFire UI are sampled automatically without a `config.dyno` block in the app.
-- CPU activity is sampled automatically on supported platforms when the process is identified, and HTTP request counts (Requests Per Minute) are collected alongside Request Queue Time.
+- CPU activity is sampled automatically on supported platforms when the process is identified, and HTTP request counts are collected alongside Request Queue Time.
 - `HireFire.configure` and `HireFire.boot` start metric collection when a token is set, except in `heroku run` dynos and the Heroku release phase. `HireFire.reset` stops the dispatcher and clears configuration.
 - `config.token` sets the HireFire token in code. 1.x read only `HIREFIRE_TOKEN`.
 - `HIREFIRE_SERVICE_NAME` overrides the platform-provided process name. On Heroku the name comes from `DYNO`, and a warning is logged when `HIREFIRE_SERVICE_NAME` disagrees with `DYNO`.

@@ -10,9 +10,7 @@ Gem::Specification.new do |spec|
   spec.email = ["support@hirefire.io"]
   spec.homepage = "https://hirefire.io"
   spec.summary = "Application metric collection for HireFire autoscalers"
-  spec.description = "Collects HTTP, CPU, and job metrics in Ruby applications, so that HireFire can scale " \
-    "web and worker processes on Request Queue Time, Requests Per Minute, CPU Activity, " \
-    "Job Queue Latency, and Job Queue Size."
+  spec.description = "Collects HTTP request queue time, CPU activity, and job queue metrics in Ruby applications and reports them to HireFire."
   spec.license = "MIT"
   spec.metadata["homepage_uri"] = "https://hirefire.io"
   spec.metadata["documentation_uri"] = "https://github.com/hirefire/hirefire-resource-ruby/blob/master/README.md"

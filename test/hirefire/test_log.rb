@@ -5,7 +5,7 @@ require "timeout"
 
 class HireFire::LogTest < Minitest::Test
   def test_delegates_to_the_logger
-    logger = Logger.new(log = StringIO.new)
+    logger, log = capture_logger
 
     HireFire::Log.safe(logger, :error, "boom")
 
@@ -187,24 +187,6 @@ class HireFire::LogTest < Minitest::Test
     assert_equal "RuntimeError: [:a, 1]", format_message([:a, 1])
   end
 
-  class MessageRaisesError < StandardError
-    def message
-      raise "no message"
-    end
-  end
-
-  class NameRaisesError < StandardError
-    def self.to_s
-      raise "no name"
-    end
-  end
-
-  class MessageMissingError < StandardError
-    def message
-      raise NotImplementedError, "no message on this platform"
-    end
-  end
-
   def test_format_error_names_the_class_when_the_message_cannot_be_read
     assert_equal "an error that cannot be shown (HireFire::LogTest::MessageRaisesError)",
       HireFire::Log.format_error(MessageRaisesError.new)
@@ -237,10 +219,6 @@ class HireFire::LogTest < Minitest::Test
     assert_equal "an error that cannot be shown (String)", HireFire::Log.format_error("text")
   end
 
-  def format_message(message)
-    HireFire::Log.format_error(RuntimeError.new(message))
-  end
-
   def test_quote_writes_a_text_that_can_be_printed_as_its_json_text
     ["worker", "a b", 'say "hi"', "back\\slash", "é 日本", ""].each do |text|
       assert_equal JSON.generate(text), HireFire::Log.quote(text)
@@ -269,5 +247,29 @@ class HireFire::LogTest < Minitest::Test
     logger.define_singleton_method(:info) { |msg| "logged:#{msg}" }
 
     assert_equal "logged:ok", HireFire::Log.safe(logger, :info, "ok")
+  end
+
+  private
+
+  class MessageRaisesError < StandardError
+    def message
+      raise "no message"
+    end
+  end
+
+  class NameRaisesError < StandardError
+    def self.to_s
+      raise "no name"
+    end
+  end
+
+  class MessageMissingError < StandardError
+    def message
+      raise NotImplementedError, "no message on this platform"
+    end
+  end
+
+  def format_message(message)
+    HireFire::Log.format_error(RuntimeError.new(message))
   end
 end

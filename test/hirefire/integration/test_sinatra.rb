@@ -30,7 +30,7 @@ module HireFire
         ENV["DYNO"] = "web.1"
         HireFire.boot
 
-        Timecop.freeze Time.at(1_700_000_001) do
+        Timecop.freeze(Time.at(1_700_000_001)) do
           response = Rack::MockRequest.new(app).get("/", "HTTP_X_REQUEST_START" => "1700000000000")
           assert_equal 200, response.status
           assert_equal "Hello", response.body
@@ -41,7 +41,7 @@ module HireFire
       def test_pass_through_without_token_does_not_sample
         ENV["DYNO"] = "web.1"
 
-        Timecop.freeze Time.at(1_700_000_001) do
+        Timecop.freeze(Time.at(1_700_000_001)) do
           response = Rack::MockRequest.new(app).get("/", "HTTP_X_REQUEST_START" => "1700000000000")
           assert_equal 200, response.status
           assert_empty HireFire.configuration.buffer.flush

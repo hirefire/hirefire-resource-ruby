@@ -3,14 +3,6 @@
 require "test_helper"
 
 class HireFire::Plan::EntryTest < Minitest::Test
-  def entry(fields = {})
-    HireFire::Plan::Entry.new({"name" => "worker", "strategy" => "jqs", "adapter" => "sidekiq", "queues" => ["default"]}.merge(fields))
-  end
-
-  def loaded(samples = {job_queue_size: 5, job_queue_latency: 1.5})
-    plan_adapter(samples)
-  end
-
   def test_an_entry_without_an_adapter_is_local_and_never_sampleable_by_an_adapter
     [nil, ""].each do |adapter|
       local = entry("adapter" => adapter)
@@ -46,7 +38,8 @@ class HireFire::Plan::EntryTest < Minitest::Test
   end
 
   def test_an_adapter_whose_library_is_not_loaded_is_a_problem
-    with_plan_adapters("sidekiq" => plan_adapter({}).tap { |adapter| adapter.define_singleton_method(:library_loaded?) { false } }) do
+    unloaded = plan_adapter { |adapter| adapter.define_singleton_method(:library_loaded?) { false } }
+    with_plan_adapters("sidekiq" => unloaded) do
       assert_equal :unloaded_adapter, entry.problem
       assert_equal 'Plan adapter "sidekiq" for "worker" is not loaded in this process. Entry skipped.', entry.problem_message
     end
@@ -114,13 +107,14 @@ class HireFire::Plan::EntryTest < Minitest::Test
 
   def test_the_call_passes_the_queues_and_the_options_the_adapter_allows
     calls = []
-    adapter = plan_adapter({})
-    adapter.define_singleton_method(:job_queue_size) do |*queues, **options|
-      calls << [queues, options]
-      9
+    adapter = plan_adapter do |mod|
+      mod.define_singleton_method(:job_queue_size) do |*queues, **options|
+        calls << [queues, options]
+        9
+      end
+      mod.define_singleton_method(:plan_options) { |strategy, options| extract_plan_options(strategy, options, "jqs" => {"skip_working" => :boolean}) }
+      mod.define_singleton_method(:plan_connection_options) { {reuse_connection: true} }
     end
-    adapter.define_singleton_method(:plan_options) { |strategy, options| extract_plan_options(strategy, options, "jqs" => {"skip_working" => :boolean}) }
-    adapter.define_singleton_method(:plan_connection_options) { {reuse_connection: true} }
 
     with_plan_adapters("sidekiq" => adapter) do
       result = entry("queues" => ["default", "mailer"], "options" => {"skip_working" => true, "server" => true}).call
@@ -151,12 +145,13 @@ class HireFire::Plan::EntryTest < Minitest::Test
     end
 
     working_calls = []
-    connected = plan_adapter({})
-    connected.define_singleton_method(:job_queue_working) do |*queues, **options|
-      working_calls << [queues, options]
-      2
+    connected = plan_adapter do |mod|
+      mod.define_singleton_method(:job_queue_working) do |*queues, **options|
+        working_calls << [queues, options]
+        2
+      end
+      mod.define_singleton_method(:plan_connection_options) { {amqp_url: "amqp://broker"} }
     end
-    connected.define_singleton_method(:plan_connection_options) { {amqp_url: "amqp://broker"} }
 
     with_plan_adapters("sidekiq" => connected) do
       assert_equal 2, entry("strategy" => "jql", "queues" => ["default"]).working
@@ -176,5 +171,15 @@ class HireFire::Plan::EntryTest < Minitest::Test
     HireFire::Plan::ADAPTERS.each_value do |macro|
       assert_includes [true, false], macro.library_loaded?
     end
+  end
+
+  private
+
+  def entry(fields = {})
+    HireFire::Plan::Entry.new({"name" => "worker", "strategy" => "jqs", "adapter" => "sidekiq", "queues" => ["default"]}.merge(fields))
+  end
+
+  def loaded(samples = {job_queue_size: 5, job_queue_latency: 1.5})
+    plan_adapter(samples)
   end
 end

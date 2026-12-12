@@ -3,19 +3,10 @@
 require "test_helper"
 
 class HireFire::Dispatcher::SessionTest < Minitest::Test
-  def log
-    @log ||= StringIO.new
-  end
-
-  def session
-    @session ||= HireFire::Dispatcher::Session.new(HireFire.configuration)
-  end
-
   def setup
     super
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
-    WebMock.reset_executed_requests!
-    HireFire.configuration.logger = Logger.new(log)
+    @log = capture_logs
   end
 
   def test_dispatches_web_worker_cpu_and_wrk_metrics_and_logs_verbose
@@ -45,8 +36,8 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_equal 12, worker.dig("metrics", "jqs", "1001")
     assert_equal 3, worker.dig("metrics", "wrk", "1001")
     assert_equal 42, worker.dig("metrics", "jql", "1001")
-    assert_includes log.string, "Dispatching metrics"
-    assert_includes log.string, "sample_job_queues wave_ms="
+    assert_includes @log.string, "Dispatching metrics"
+    assert_includes @log.string, "sample_job_queues wave_ms="
   end
 
   def test_no_dispatch_when_nothing_configured_and_report_never_runs_job_samplers
@@ -112,7 +103,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     end
     assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
     assert_equal %w[1001 1002], seconds_claimed_at(1002)
-    refute_includes log.string, "Dispatch error"
+    refute_includes @log.string, "Dispatch error"
 
     stub_request(:post, "https://data.hirefire.io/metrics/ingest")
       .to_return(status: 413, body: '{"error":"payload too large"}')
@@ -122,7 +113,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     end
     assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
     assert_equal %w[1004 1005], seconds_claimed_at(1005)
-    assert_includes log.string, "Dropped metrics payload"
+    assert_includes @log.string, "Dropped metrics payload"
 
     @session = nil
     attempts = []
@@ -283,7 +274,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     end
     (1000..1017).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
     assert_equal [1000, 1002, 1006, 1014, 1015, 1016, 1017], attempts
-    assert_equal 1, log.string.scan("Dispatch recovered after 3 failed attempts.").size
+    assert_equal 1, @log.string.scan("Dispatch recovered after 3 failed attempts.").size
 
     @session = nil
     attempts.clear
@@ -304,11 +295,11 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     end
     (1000..1020).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
     assert_equal [1000, 1002, 1006, 1014], attempts
-    assert_includes log.string, "Network error (SocketError: getaddrinfo: \uFFFDchec).\n"
+    assert_includes @log.string, "Network error (SocketError: getaddrinfo: \uFFFDchec).\n"
 
     HireFire.configuration.buffer.stubs(:flush).raises(RuntimeError.new("boom"))
     Timecop.freeze(Time.at(2000)) { session.report }
-    assert_includes log.string, "Dispatch error"
+    assert_includes @log.string, "Dispatch error"
   end
 
   def test_oversized_payload_limit_drop_and_watermark_advance
@@ -322,7 +313,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
       session.report
     end
     assert_requested ingest, times: 1
-    refute_includes log.string, "Dropped metrics payload"
+    refute_includes @log.string, "Dropped metrics payload"
 
     Timecop.freeze(Time.at(1010)) do
       HireFire.configuration.buffer.sample("web", "rqt", 1)
@@ -330,7 +321,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
       session.report
     end
     assert_requested ingest, times: 1
-    assert_includes log.string, "#{limit + 1} bytes exceeds the #{limit}-byte limit"
+    assert_includes @log.string, "#{limit + 1} bytes exceeds the #{limit}-byte limit"
     JSON.unstub(:generate)
 
     assert_equal %w[1011 1012], seconds_claimed_at(1012)
@@ -437,8 +428,8 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     worker = bodies[1].find { |e| e["name"] == "worker" }
     assert_equal({"1002" => [8.0, 1]}, web.dig("metrics", "rqt"))
     assert_equal({"1002" => limit}, worker.dig("metrics", "jqs"))
-    assert_includes log.string, 'Omitting rqt seconds of "web": a value is out of range.'
-    assert_includes log.string, 'Omitting jqs seconds of "wor\x85ker": a value is out of range.'
+    assert_includes @log.string, 'Omitting rqt seconds of "web": a value is out of range.'
+    assert_includes @log.string, 'Omitting jqs seconds of "wor\x85ker": a value is out of range.'
   end
 
   def test_seven_sample_waves_of_full_plan_ship_in_one_payload
@@ -465,7 +456,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_equal 1, bodies.size
     assert_equal names, bodies[0].map { |entry| entry["name"] }
     assert_operator sizes[0], :>, 65_536
-    refute_includes log.string, "Dropped metrics payload"
+    refute_includes @log.string, "Dropped metrics payload"
   end
 
   def test_lease_hold_drop_and_plan_adapter_integration
@@ -496,7 +487,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     Timecop.freeze(Time.at(1060)) { session.report }
 
     assert_equal 2, ids.uniq.size
-    assert_includes log.string, "Lease grant dropped"
+    assert_includes @log.string, "Lease grant dropped"
     assert(bodies[0].any? { |e| e["name"] == "web" })
   end
 
@@ -506,7 +497,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     job_queue_pass
     session.report
     assert_not_requested(:post, "https://data.hirefire.io/metrics/ingest")
-    refute_match(/\b401\b/, log.string)
+    refute_match(/\b401\b/, @log.string)
 
     @session = nil
     calls = 0
@@ -515,8 +506,8 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
       {status: (calls <= 2) ? 500 : 200, headers: {"HireFire-Lease-Granted" => "false"}}
     end
     (1000..1050).each { |second| Timecop.freeze(Time.at(second)) { session.renew } }
-    assert_equal 1, log.string.scan("Lease request error").size
-    assert_equal 1, log.string.scan("Lease request recovered after 2 failed attempts.").size
+    assert_equal 1, @log.string.scan("Lease request error").size
+    assert_equal 1, @log.string.scan("Lease request recovered after 2 failed attempts.").size
   end
 
   def test_halted_session_stops_sampling_mid_round_and_overdue_round_releases_lease
@@ -538,7 +529,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     refute bodies[0].any? { |row| row.dig("metrics", "jql") }
 
     HireFire.reset
-    HireFire.configuration.logger = Logger.new(log)
+    @log = capture_logs
     WebMock.reset_executed_requests!
     @session = nil
     lease = stub_lease(granted: true)
@@ -552,14 +543,14 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     Timecop.freeze(Time.at(1000)) do
       job_queue_pass
       assert_requested lease, times: 1
-      assert_equal 1, log.string.scan("A job queue sample round has run for more than 60 seconds.").size
+      assert_equal 1, @log.string.scan("A job queue sample round has run for more than 60 seconds.").size
       assert_empty HireFire.configuration.buffer.flush
       session.renew
       assert_requested lease, times: 2
     end
 
     HireFire.reset
-    HireFire.configuration.logger = Logger.new(log)
+    @log = capture_logs
     @session = nil
     stub_lease(granted: true)
     bodies = capture_ingest_bodies
@@ -589,11 +580,10 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_equal [
       "[HireFire] CPU sample error: RuntimeError: first down",
       "[HireFire] CPU sample recovered after 2 failed attempts."
-    ], log.string.lines.map { |line| line[/\[HireFire\].*/] }
+    ], log_lines(@log)
 
     @session = nil
-    log.truncate(0)
-    log.rewind
+    @log = capture_logs
     broken = stub
     broken.stubs(:sample).raises(NotImplementedError, "no clock")
     HireFire.configuration.stubs(:active_cpu_sources).returns([broken])
@@ -601,11 +591,15 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     HireFire.configuration.buffer.sample("worker", :jqs, 3)
 
     session.report
-    assert_equal ["[HireFire] NotImplementedError: no clock"], log.string.lines.map { |line| line[/\[HireFire\].*/] }
+    assert_equal ["[HireFire] NotImplementedError: no clock"], log_lines(@log)
     assert_equal 1, bodies.size
   end
 
   private
+
+  def session
+    @session ||= HireFire::Dispatcher::Session.new(HireFire.configuration)
+  end
 
   def job_queue_pass
     session.renew

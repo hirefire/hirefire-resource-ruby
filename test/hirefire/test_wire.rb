@@ -25,13 +25,12 @@ class HireFire::WireTest < Minitest::Test
   def setup
     super
     WebMock.disable_net_connect!(allow_localhost: true)
-    @log = StringIO.new
+    @log = capture_logs
     @ingest = {status: 200}
     @lease = NO_GRANT
     @server = FakeServer.new { |request| (request.path == "/metrics/lease") ? @lease : @ingest }
     ENV["HIREFIRE_TOKEN"] = "wire-token"
     ENV["HIREFIRE_DATA_URL"] = @server.url
-    HireFire.configuration.logger = Logger.new(@log)
   end
 
   def teardown
@@ -452,30 +451,12 @@ class HireFire::WireTest < Minitest::Test
     body.close if body.respond_to?(:close)
   end
 
-  def with_client_timeout(seconds)
-    original = HireFire::Client::TIMEOUT
-    HireFire::Client.send(:remove_const, :TIMEOUT)
-    HireFire::Client.const_set(:TIMEOUT, seconds)
-    yield
-  ensure
-    HireFire::Client.send(:remove_const, :TIMEOUT)
-    HireFire::Client.const_set(:TIMEOUT, original)
+  def with_client_timeout(seconds, &block)
+    with_const(HireFire::Client, :TIMEOUT, seconds, &block)
   end
 
-  def seconds_to
-    started = Time.now
-    yield
-    Time.now - started
-  end
-
-  def wait_for(what, seconds: 5)
-    (seconds / 0.005).to_i.times do
-      found = yield
-      return found if found
-
-      sleep(0.005)
-    end
-    flunk "#{what} did not happen within #{seconds} seconds. Log:\n#{@log.string}"
+  def wait_for(what, seconds: 5, &block)
+    wait_until(seconds, message: "#{what} did not happen within #{seconds} seconds", log: @log, &block)
   end
 
   def wait_for_request(path)
@@ -487,6 +468,6 @@ class HireFire::WireTest < Minitest::Test
   end
 
   def log_messages
-    @log.string.lines.map { |line| line[/\[HireFire\] (.*)$/, 1] }
+    log_lines(@log).map { |line| line.delete_prefix("[HireFire] ") }
   end
 end

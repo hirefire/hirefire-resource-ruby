@@ -5,38 +5,10 @@ require "test_helper"
 class HireFire::LeaseTest < Minitest::Test
   LEASE_URL = "https://data.hirefire.io/metrics/lease"
 
-  def lease
-    @lease ||= HireFire::Lease.new(HireFire.configuration)
-  end
-
-  def log
-    @log ||= StringIO.new
-  end
-
   def setup
     super
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
-    WebMock.reset_executed_requests!
-    HireFire.configuration.logger = Logger.new(log)
-  end
-
-  def stub_lease_response(granted: false, freq: "15", ttl: nil, body: "", status: 200)
-    headers = {}
-    headers["HireFire-Lease-Granted"] = granted.to_s unless granted.nil?
-    headers["HireFire-Sample-Frequency"] = freq.to_s unless freq.nil?
-    headers["HireFire-Lease-TTL"] = ttl.to_s unless ttl.nil?
-    stub_request(:post, LEASE_URL).to_return(status: status, headers: headers, body: body)
-  end
-
-  def request_at(seconds, &hold)
-    hold ||= ->(_) { true }
-    Timecop.freeze(Time.at(1000 + seconds)) { lease.request_if_due(hold: hold) }
-  end
-
-  def sampled_at?(seconds)
-    sampled = false
-    Timecop.freeze(Time.at(1000 + seconds)) { lease.sample_if_due { sampled = true } }
-    sampled
+    @log = capture_logs
   end
 
   def test_defaults_and_process_id
@@ -71,7 +43,7 @@ class HireFire::LeaseTest < Minitest::Test
     assert_equal false, lease.trace?
     assert_empty lease.job_queues
     assert_equal process_id, lease.process_id
-    assert_empty log.string
+    assert_empty @log.string
   end
 
   def test_grants_only_on_literal_true
@@ -283,7 +255,7 @@ class HireFire::LeaseTest < Minitest::Test
     assert lease.granted?
     assert_equal false, lease.trace?
     assert_empty lease.job_queues
-    assert_empty log.string
+    assert_empty @log.string
 
     @lease = nil
     longest = "a" * HireFire::Identity::MAX_NAME_BYTES
@@ -312,18 +284,17 @@ class HireFire::LeaseTest < Minitest::Test
     assert lease.granted?
     assert_equal true, lease.trace?
     assert_empty lease.job_queues
-    assert_includes log.string, "[HireFire] Lease grant body job_queues was not an array. Plan ignored."
+    assert_includes @log.string, "[HireFire] Lease grant body job_queues was not an array. Plan ignored."
 
     {"not-json{" => "not valid JSON", "[1, 2]" => "not a JSON object", '"string"' => "not a JSON object", {job_queues: {}}.to_json => "not an array"}.each do |body, expected|
       @lease = nil
-      log.truncate(0)
-      log.rewind
+      @log = capture_logs
       stub_lease_response(granted: true, body: body)
       lease.request_if_due(hold: ->(_) { true })
       assert lease.granted?, body
       assert_equal false, lease.trace?, body
       assert_empty lease.job_queues, body
-      assert_includes log.string, expected, body
+      assert_includes @log.string, expected, body
     end
   end
 
@@ -341,7 +312,7 @@ class HireFire::LeaseTest < Minitest::Test
     stub_lease_response(granted: true, body: body)
     lease.request_if_due(hold: ->(_) { true })
     assert_equal ["worker"], lease.job_queues.map { |entry| entry["name"] }
-    assert_empty log.string
+    assert_empty @log.string
   end
 
   def test_plan_entry_limits_truncation_and_invalid_skip_counts
@@ -351,7 +322,7 @@ class HireFire::LeaseTest < Minitest::Test
     stub_lease_response(granted: true, body: {version: 1, job_queues: entries}.to_json)
     lease.request_if_due(hold: ->(_) { true })
     assert_equal entries, lease.job_queues
-    assert_empty log.string
+    assert_empty @log.string
 
     @lease = nil
     over = Array.new(HireFire::Lease::MAX_JOB_QUEUES + 1) { |i| {"name" => "w#{i}", "strategy" => "jql"} }
@@ -359,17 +330,16 @@ class HireFire::LeaseTest < Minitest::Test
     stub_lease_response(granted: true, body: {job_queues: over}.to_json)
     lease.request_if_due(hold: ->(_) { true })
     assert_equal HireFire::Lease::MAX_JOB_QUEUES, lease.job_queues.size
-    assert_includes log.string, "Lease plan truncated to 256 job queue entries (2 invalid also skipped).\n"
+    assert_includes @log.string, "Lease plan truncated to 256 job queue entries (2 invalid also skipped).\n"
 
     @lease = nil
-    log.truncate(0)
-    log.rewind
+    @log = capture_logs
     exact_with_one_bad = Array.new(HireFire::Lease::MAX_JOB_QUEUES) { |i| {"name" => "w#{i}", "strategy" => "jql"} } + ["not-a-hash"]
     stub_lease_response(granted: true, body: {job_queues: exact_with_one_bad}.to_json)
     lease.request_if_due(hold: ->(_) { true })
     assert_equal HireFire::Lease::MAX_JOB_QUEUES, lease.job_queues.size
-    assert_includes log.string, "Lease plan skipped 1 invalid job queue entry.\n"
-    refute_includes log.string, "truncated"
+    assert_includes @log.string, "Lease plan skipped 1 invalid job queue entry.\n"
+    refute_includes @log.string, "truncated"
   end
 
   def test_skips_invalid_entries_of_every_shape
@@ -389,7 +359,7 @@ class HireFire::LeaseTest < Minitest::Test
     lease.request_if_due(hold: ->(_) { true })
 
     assert_equal ["worker"], lease.job_queues.map { |entry| entry["name"] }
-    assert_includes log.string, "[HireFire] Lease plan skipped 9 invalid job queue entries."
+    assert_includes @log.string, "[HireFire] Lease plan skipped 9 invalid job queue entries."
   end
 
   def test_a_plan_problem_at_every_response_is_logged_once_a_minute_and_once_on_recovery
@@ -400,17 +370,17 @@ class HireFire::LeaseTest < Minitest::Test
     Timecop.freeze(Time.at(1000)) { lease }
 
     (0..55).step(5) { |seconds| request_at(seconds) }
-    assert_equal ["[HireFire] Lease grant body was not valid JSON. Plan ignored.\n"], log.string.lines.map { |line| line[/\[HireFire\].*/m] }
+    assert_equal ["[HireFire] Lease grant body was not valid JSON. Plan ignored."], log_lines(@log)
 
     request_at(60)
-    assert_includes log.string, "Lease grant body was not valid JSON. Plan ignored. (13 failed attempts in a row)\n"
+    assert_includes @log.string, "Lease grant body was not valid JSON. Plan ignored. (13 failed attempts in a row)\n"
 
     request_at(65)
-    refute_includes log.string, "Lease plan skipped"
-    refute_includes log.string, "recovered"
+    refute_includes @log.string, "Lease plan skipped"
+    refute_includes @log.string, "recovered"
 
     request_at(70)
-    assert_equal 1, log.string.scan("Lease plan recovered after 14 failed attempts.\n").size
+    assert_equal 1, @log.string.scan("Lease plan recovered after 14 failed attempts.\n").size
   end
 
   def test_expiry_paces_off_monotonic_clock_and_close_closes_client
@@ -445,5 +415,30 @@ class HireFire::LeaseTest < Minitest::Test
     refute_equal original_process_id, lease.process_id
     assert_requested(:post, LEASE_URL, times: 2)
     assert_requested(:post, LEASE_URL, headers: {"HireFire-Process-ID" => lease.process_id}, times: 1)
+  end
+
+  private
+
+  def lease
+    @lease ||= HireFire::Lease.new(HireFire.configuration)
+  end
+
+  def stub_lease_response(granted: false, freq: "15", ttl: nil, body: "", status: 200)
+    headers = {}
+    headers["HireFire-Lease-Granted"] = granted.to_s unless granted.nil?
+    headers["HireFire-Sample-Frequency"] = freq.to_s unless freq.nil?
+    headers["HireFire-Lease-TTL"] = ttl.to_s unless ttl.nil?
+    stub_request(:post, LEASE_URL).to_return(status: status, headers: headers, body: body)
+  end
+
+  def request_at(seconds, &hold)
+    hold ||= ->(_) { true }
+    Timecop.freeze(Time.at(1000 + seconds)) { lease.request_if_due(hold: hold) }
+  end
+
+  def sampled_at?(seconds)
+    sampled = false
+    Timecop.freeze(Time.at(1000 + seconds)) { lease.sample_if_due { sampled = true } }
+    sampled
   end
 end

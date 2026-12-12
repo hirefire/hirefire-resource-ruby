@@ -1,24 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "bigdecimal"
 
 class HireFire::SamplerTest < Minitest::Test
   def setup
     super
-    @log = StringIO.new
-    HireFire.configuration.logger = Logger.new(@log)
-  end
-
-  def buffer
-    HireFire.configuration.buffer
-  end
-
-  def local(name, strategy = "jql")
-    {"name" => name, "strategy" => strategy}
-  end
-
-  def planned(name, fields = {})
-    {"name" => name, "strategy" => "jqs", "adapter" => "sidekiq", "queues" => ["default"]}.merge(fields)
+    @log = capture_logs
   end
 
   def test_a_local_entry_is_sampled_by_the_sampler_of_that_name
@@ -50,7 +38,6 @@ class HireFire::SamplerTest < Minitest::Test
   end
 
   def test_zero_and_fractions_and_other_numeric_classes_are_recorded_as_numbers
-    require "bigdecimal"
     HireFire.configuration.dyno(:zero) { 0 }
     HireFire.configuration.dyno(:decimal) { BigDecimal("1.5") }
     HireFire.configuration.dyno(:rational) { Rational(1, 4) }
@@ -132,23 +119,16 @@ class HireFire::SamplerTest < Minitest::Test
 
   def test_a_rejected_value_reads_the_same_in_the_log_in_a_process_whose_locale_is_not_utf8
     HireFire.configuration.dyno(:worker) { "café" }
-    external = Encoding.default_external
-    verbose, $VERBOSE = $VERBOSE, nil
-    Encoding.default_external = Encoding::US_ASCII
 
-    sample_plan(local("worker"))
+    with_default_external(Encoding::US_ASCII) { sample_plan(local("worker")) }
 
     assert_includes @log.string, 'returned String("café"), expected'
-  ensure
-    Encoding.default_external = external
-    $VERBOSE = verbose
   end
 
   def test_a_name_that_would_break_a_log_line_is_written_as_an_escape_in_every_line_of_the_sampler
     name = "wor\u{85}ker"
     HireFire.configuration.dyno(name) { "many" }
-    broken = plan_adapter(job_queue_size: 1)
-    broken.define_singleton_method(:library_loaded?) { raise "hook boom" }
+    broken = plan_adapter(job_queue_size: 1) { |adapter| adapter.define_singleton_method(:library_loaded?) { raise "hook boom" } }
     raising = plan_adapter(job_queue_size: -> { raise "size boom" })
 
     with_plan_adapters("resque" => broken, "sidekiq" => raising) do
@@ -220,8 +200,9 @@ class HireFire::SamplerTest < Minitest::Test
   end
 
   def test_an_adapter_whose_plan_hook_raises_is_logged_and_the_next_entry_is_sampled
-    broken = plan_adapter(job_queue_size: 1)
-    broken.define_singleton_method(:library_loaded?) { raise "redis://user:secret@localhost:6379/0 hook boom" }
+    broken = plan_adapter(job_queue_size: 1) do |adapter|
+      adapter.define_singleton_method(:library_loaded?) { raise "redis://user:secret@localhost:6379/0 hook boom" }
+    end
 
     with_plan_adapters("resque" => broken, "sidekiq" => plan_adapter(job_queue_size: 7)) do
       sample_plan(planned("worker", "adapter" => "resque"), planned("mailer"))
@@ -310,8 +291,9 @@ class HireFire::SamplerTest < Minitest::Test
   end
 
   def test_an_adapter_entry_records_its_strategy_and_the_running_jobs_when_they_apply
-    adapter = plan_adapter(job_queue_size: 11, job_queue_latency: 2.5, job_queue_working: 3)
-    adapter.define_singleton_method(:plan_options) { |strategy, options| extract_plan_options(strategy, options, "jqs" => {"skip_working" => :boolean}) }
+    adapter = plan_adapter(job_queue_size: 11, job_queue_latency: 2.5, job_queue_working: 3) do |mod|
+      mod.define_singleton_method(:plan_options) { |strategy, options| extract_plan_options(strategy, options, "jqs" => {"skip_working" => :boolean}) }
+    end
 
     with_plan_adapters("sidekiq" => adapter) do
       sample_plan(
@@ -355,10 +337,11 @@ class HireFire::SamplerTest < Minitest::Test
 
   def test_a_queue_list_over_the_limit_is_cut_and_logged_once_with_the_name_of_the_entry
     seen = []
-    adapter = plan_adapter({})
-    adapter.define_singleton_method(:job_queue_size) do |*queues, **_options|
-      seen << queues.size
-      1
+    adapter = plan_adapter do |mod|
+      mod.define_singleton_method(:job_queue_size) do |*queues, **_options|
+        seen << queues.size
+        1
+      end
     end
     sampler = HireFire::Sampler.new(HireFire.configuration)
 
@@ -368,6 +351,26 @@ class HireFire::SamplerTest < Minitest::Test
 
     assert_equal [64, 64], seen
     assert_equal 1, @log.string.scan('Plan queue list for "worker" truncated to 64 names.').size
+  end
+
+  def test_an_adapter_source_is_logged_once_per_adapter_and_source
+    source = "amqps://***@rabbit.example/vhost"
+    adapter = plan_adapter(job_queue_size: 1) do |mod|
+      mod.define_singleton_method(:plan_source) { |**_| source }
+    end
+    sampler = HireFire::Sampler.new(HireFire.configuration)
+
+    with_plan_adapters("bunny" => adapter) do
+      2.times { sampler.round([planned("worker", "adapter" => "bunny"), planned("mailer", "adapter" => "bunny")], -> { true }) }
+      source = "amqps://***@other.example/vhost"
+      sampler.round([planned("worker", "adapter" => "bunny")], -> { true })
+    end
+
+    assert_equal [
+      '[HireFire] Plan samples for "bunny" read amqps://***@rabbit.example/vhost.',
+      '[HireFire] Plan samples for "bunny" read amqps://***@other.example/vhost.'
+    ], log_lines(@log)
+    assert_match(/INFO -- : \[HireFire\] Plan samples for "bunny" read/, @log.string)
   end
 
   def test_the_round_returns_one_timed_operation_per_entry_it_reached
@@ -412,14 +415,29 @@ class HireFire::SamplerTest < Minitest::Test
 
   def test_the_hooks_of_every_adapter_run_around_the_round_and_after_an_entry_that_raises_any_exception
     events = []
-    adapter = plan_adapter(job_queue_size: -> { raise Exception, "outside every rescue" }) # standard:disable Lint/RaiseException
-    adapter.define_singleton_method(:before_sample_job_queues) { events << :before }
-    adapter.define_singleton_method(:after_sample_job_queues) { |_token| events << :after }
+    adapter = plan_adapter(job_queue_size: -> { raise Exception, "outside every rescue" }) do |mod| # standard:disable Lint/RaiseException
+      mod.define_singleton_method(:before_sample_job_queues) { events << :before }
+      mod.define_singleton_method(:after_sample_job_queues) { |_token| events << :after }
+    end
 
     with_plan_adapters("sidekiq" => adapter) do
       assert_raises(Exception) { sample_plan(planned("worker")) }
     end
 
     assert_equal %i[before after], events
+  end
+
+  private
+
+  def buffer
+    HireFire.configuration.buffer
+  end
+
+  def local(name, strategy = "jql")
+    {"name" => name, "strategy" => strategy}
+  end
+
+  def planned(name, fields = {})
+    {"name" => name, "strategy" => "jqs", "adapter" => "sidekiq", "queues" => ["default"]}.merge(fields)
   end
 end

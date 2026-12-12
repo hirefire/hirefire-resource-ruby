@@ -194,14 +194,4 @@ class HireFire::Source::CPU::UsageTest < Minitest::Test
       yield
     end
   end
-
-  def with_default_external(encoding)
-    original = Encoding.default_external
-    verbose, $VERBOSE = $VERBOSE, nil
-    Encoding.default_external = encoding
-    yield
-  ensure
-    Encoding.default_external = original
-    $VERBOSE = verbose
-  end
 end

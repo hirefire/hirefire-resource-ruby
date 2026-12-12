@@ -3,18 +3,6 @@
 require "test_helper"
 
 class HireFire::Source::CPUTest < Minitest::Test
-  def buffer
-    HireFire.configuration.buffer
-  end
-
-  def sample_pair(readings, cpus: 1.0, elapsed: 1, name: "clock")
-    HireFire::Source::CPU::Usage.stubs(:reading).returns(*readings)
-    HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(cpus)
-    collector = HireFire::Source::CPU.new(name, buffer)
-    Timecop.freeze(Time.at(1000)) { assert_nil collector.sample }
-    Timecop.freeze(Time.at(1000 + elapsed)) { collector.sample }
-  end
-
   def test_first_sample_only_seeds_the_baseline
     HireFire::Source::CPU::Usage.stubs(:reading).returns([10.0, :cgroup_v2])
     HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(1.0)
@@ -93,5 +81,19 @@ class HireFire::Source::CPUTest < Minitest::Test
     end
 
     assert_equal({1000 => 50.0}, buffer.flush.dig("clock", "cpu"))
+  end
+
+  private
+
+  def buffer
+    HireFire.configuration.buffer
+  end
+
+  def sample_pair(readings, cpus: 1.0, elapsed: 1, name: "clock")
+    HireFire::Source::CPU::Usage.stubs(:reading).returns(*readings)
+    HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(cpus)
+    collector = HireFire::Source::CPU.new(name, buffer)
+    Timecop.freeze(Time.at(1000)) { assert_nil collector.sample }
+    Timecop.freeze(Time.at(1000 + elapsed)) { collector.sample }
   end
 end

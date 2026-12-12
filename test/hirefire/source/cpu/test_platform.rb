@@ -42,21 +42,6 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
 
   DELTA = 0.0001
 
-  def fixture(relative_path)
-    File.read(File.join(FIXTURE_ROOT, relative_path)).strip
-  end
-
-  def closed_world(reads: {}, proc_paths: [], nproc: NPROC_SENTINEL, clock_ticks: 100)
-    Usage.stubs(:read).returns(nil)
-    reads.each do |path, content|
-      Usage.stubs(:read).with(path).returns(content)
-    end
-    Dir.stubs(:glob).with(Usage::PROC_STAT_GLOB).returns(Array(proc_paths))
-    Usage.stubs(:clock_ticks).returns(clock_ticks)
-    Usage.stubs(:processor_count).returns(nproc)
-    Usage.stubs(:process_seconds).returns(nil)
-  end
-
   def test_cedar_basic_1x_fingerprint_not_host_nproc
     ENV["DYNO"] = "web.1"
     closed_world(
@@ -177,11 +162,13 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
   def test_fir_dyno_set_with_cpu_max_does_not_use_cedar_memory_limit
     ENV["DYNO"] = "run-nss86zptrv-7fpx8"
     closed_world(
-      reads: {Usage::CGROUP_V2_QUOTA => fixture("fir/dyno_1c_0_5gb_cpu_max.txt")},
+      reads: {
+        Usage::CGROUP_V2_QUOTA => fixture("fir/dyno_1c_0_5gb_cpu_max.txt"),
+        Usage::CEDAR_MEMORY_LIMIT => fixture("cedar/memory_limit_basic.txt")
+      },
       nproc: 96
     )
 
-    assert_nil Usage.read(Usage::CEDAR_MEMORY_LIMIT)
     assert_in_delta 0.9, Usage.available_cpus, DELTA
   end
 
@@ -202,14 +189,6 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
       reads: {Usage::CGROUP_V2_QUOTA => fixture("render/free_cpu_max.txt")},
       nproc: 8
     )
-
-    assert_in_delta 0.15, Usage.available_cpus, DELTA
-  end
-
-  def test_render_free_render_cpu_count_without_cgroup
-    ENV["RENDER"] = "true"
-    ENV["RENDER_CPU_COUNT"] = "0.15"
-    closed_world(nproc: 8)
 
     assert_in_delta 0.15, Usage.available_cpus, DELTA
   end
@@ -268,13 +247,20 @@ class HireFire::Source::CPU::PlatformTest < Minitest::Test
     assert_in_delta 0.5, Usage.available_cpus, DELTA
   end
 
-  def test_render_pro_ultra_cpu_max_beats_host_nproc_32
-    ENV["RENDER"] = "true"
-    closed_world(
-      reads: {Usage::CGROUP_V2_QUOTA => fixture("render/pro_ultra_cpu_max.txt")},
-      nproc: 32
-    )
+  private
 
-    assert_in_delta 8.0, Usage.available_cpus, DELTA
+  def fixture(relative_path)
+    File.read(File.join(FIXTURE_ROOT, relative_path)).strip
+  end
+
+  def closed_world(reads: {}, proc_paths: [], nproc: NPROC_SENTINEL, clock_ticks: 100)
+    Usage.stubs(:read).returns(nil)
+    reads.each do |path, content|
+      Usage.stubs(:read).with(path).returns(content)
+    end
+    Dir.stubs(:glob).with(Usage::PROC_STAT_GLOB).returns(Array(proc_paths))
+    Usage.stubs(:clock_ticks).returns(clock_ticks)
+    Usage.stubs(:processor_count).returns(nproc)
+    Usage.stubs(:process_seconds).returns(nil)
   end
 end

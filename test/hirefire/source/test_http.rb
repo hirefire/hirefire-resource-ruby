@@ -11,7 +11,7 @@ class HireFire::Source::HTTPTest < Minitest::Test
   def test_sample_buffers_request_queue_time
     collector = HireFire::Source::HTTP.new(:web, HireFire.configuration.buffer)
 
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       collector.sample(25)
     end
 

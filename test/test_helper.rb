@@ -43,7 +43,6 @@ require "minitest/autorun"
 require "mocha/minitest"
 
 Mocha.configure { |config| config.stubbing_non_existent_method = :prevent }
-require "webmock/minitest"
 require "timecop"
 
 Timecop.mock_process_clock = true
@@ -94,28 +93,104 @@ class Minitest::Test
     end
   end
 
+  def capture_logs(config = HireFire.configuration)
+    io = StringIO.new
+    config.logger = Logger.new(io)
+    io
+  end
+
+  def capture_logger
+    io = StringIO.new
+    [Logger.new(io), io]
+  end
+
+  def log_lines(io)
+    io.string.lines.map { |line| line.sub(/\A.* -- : /, "").chomp }
+  end
+
+  def wait_until(seconds = 3, message: nil, log: nil)
+    (seconds / 0.005).to_i.times do
+      result = yield
+      return result if result
+
+      sleep(0.005)
+    end
+    detail = message || "the condition was not met within #{seconds} seconds"
+    detail = "#{detail}. Log:\n#{log.string}" if log
+    flunk detail
+  end
+
+  def seconds_to
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    yield
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  end
+
+  def with_const(owner, name, value)
+    defined = owner.const_defined?(name, false)
+    if defined
+      original = owner.const_get(name, false)
+      owner.send(:remove_const, name)
+    end
+    owner.const_set(name, value)
+    yield
+  ensure
+    owner.send(:remove_const, name) if owner.const_defined?(name, false)
+    owner.const_set(name, original) if defined
+  end
+
+  def without_const(owner, name)
+    defined = owner.const_defined?(name, false)
+    if defined
+      original = owner.const_get(name, false)
+      owner.send(:remove_const, name)
+    end
+    yield
+  ensure
+    if defined
+      owner.send(:remove_const, name) if owner.const_defined?(name, false)
+      owner.const_set(name, original)
+    end
+  end
+
+  def with_env(overrides)
+    saved = overrides.keys.to_h { |key| [key.to_s, ENV[key.to_s]] }
+    overrides.each { |key, value| ENV[key.to_s] = value }
+    yield
+  ensure
+    saved&.each { |key, value| ENV[key] = value }
+  end
+
+  def with_default_external(encoding)
+    original = Encoding.default_external
+    verbose, $VERBOSE = $VERBOSE, nil
+    Encoding.default_external = encoding
+    $VERBOSE = verbose
+    yield
+  ensure
+    $VERBOSE = nil
+    Encoding.default_external = original
+    $VERBOSE = verbose
+  end
+
   def sample_plan(*entries, &live)
     HireFire::Sampler.new(HireFire.configuration).round(entries, live || -> { true })
   end
 
-  def plan_adapter(samples)
+  def plan_adapter(samples = {})
     Module.new.tap do |adapter|
       adapter.extend(HireFire::Plan::Hooks)
       adapter.define_singleton_method(:library_loaded?) { true }
       samples.each do |method_name, value|
         adapter.define_singleton_method(method_name) { |*_queues, **_options| value.respond_to?(:call) ? value.call : value }
       end
+      yield adapter if block_given?
     end
   end
 
-  def with_plan_adapters(adapters, replace = false)
-    original = HireFire::Plan::ADAPTERS
-    HireFire::Plan.send(:remove_const, :ADAPTERS)
-    HireFire::Plan.const_set(:ADAPTERS, replace ? adapters : original.merge(adapters))
-    yield
-  ensure
-    HireFire::Plan.send(:remove_const, :ADAPTERS)
-    HireFire::Plan.const_set(:ADAPTERS, original)
+  def with_plan_adapters(adapters, replace = false, &block)
+    value = replace ? adapters : HireFire::Plan::ADAPTERS.merge(adapters)
+    with_const(HireFire::Plan, :ADAPTERS, value, &block)
   end
 
   def assert_integer_count(value)
@@ -125,13 +200,6 @@ class Minitest::Test
   def assert_float_seconds(value)
     assert_kind_of Float, value
   end
-
-  def capture(&block)
-    original_stdout = $stdout
-    $stdout = StringIO.new
-    yield
-    $stdout.string
-  ensure
-    $stdout = original_stdout
-  end
 end
+
+require "webmock/minitest"

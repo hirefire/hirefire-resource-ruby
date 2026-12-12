@@ -91,9 +91,8 @@ class HireFire::ForkGuardTest < Minitest::Test
     connecting = Thread.new { client.request_lease("fork-guard") }
     Timeout.timeout(5) { looking.pop }
 
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    pid = Process.fork { exit!(0) }
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    pid = nil
+    elapsed = seconds_to { pid = Process.fork { exit!(0) } }
     Process.wait(pid)
 
     assert_operator elapsed, :>=, 0.3
@@ -127,9 +126,7 @@ class HireFire::ForkGuardTest < Minitest::Test
         end
       end
       entered.pop
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      Process.daemon(true, true)
-      writer.write(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
+      writer.write(seconds_to { Process.daemon(true, true) })
       writer.close
       exit!(0)
     end
@@ -147,7 +144,7 @@ class HireFire::ForkGuardTest < Minitest::Test
     previous = Signal.trap("USR2") { held = HireFire::ForkGuard.hold { lock.owned? } }
 
     Process.kill("USR2", Process.pid)
-    Timeout.timeout(5) { sleep 0.01 while held.nil? }
+    wait_until(5) { !held.nil? }
 
     assert_equal false, held
   ensure
@@ -180,9 +177,8 @@ class HireFire::ForkGuardTest < Minitest::Test
     end
     Timeout.timeout(5) { accepted.pop }
 
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    pid = Process.fork { exit!(0) }
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    pid = nil
+    elapsed = seconds_to { pid = Process.fork { exit!(0) } }
     Process.wait(pid)
     elapsed
   ensure

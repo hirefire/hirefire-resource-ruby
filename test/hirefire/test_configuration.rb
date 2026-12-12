@@ -37,8 +37,7 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_dyno_bare_web_is_case_insensitive_noop_and_warns_once
-    log = StringIO.new
-    @configuration.logger = Logger.new(log)
+    log = capture_logs(@configuration)
 
     @configuration.dyno(:web)
     @configuration.dyno("Web")
@@ -123,8 +122,7 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_an_identity_of_exactly_the_limit_is_used_and_one_byte_more_disables_metrics_once
-    log = StringIO.new
-    @configuration.logger = Logger.new(log)
+    log = capture_logs(@configuration)
 
     ENV["HIREFIRE_SERVICE_NAME"] = "x" * 128
     assert_equal "x" * 128, @configuration.http_name
@@ -141,8 +139,7 @@ class HireFire::ConfigurationTest < Minitest::Test
 
   def test_requests_without_an_identity_warn_once_that_their_samples_are_dropped
     ENV["HIREFIRE_TOKEN"] = "token"
-    log = StringIO.new
-    @configuration.logger = Logger.new(log)
+    log = capture_logs(@configuration)
     @configuration.dispatcher.stubs(:start).returns(false)
 
     2.times { @configuration.sample_request_queue_time(5) }
@@ -151,8 +148,7 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_the_identity_warnings_log_once_with_what_was_found
-    log = StringIO.new
-    @configuration.logger = Logger.new(log)
+    log = capture_logs(@configuration)
 
     2.times { assert_empty @configuration.active_cpu_sources }
     assert_equal 1, log.string.scan("[HireFire] CPU metrics disabled: process identity is unresolved. Set HIREFIRE_SERVICE_NAME or DYNO.").size
@@ -215,8 +211,7 @@ class HireFire::ConfigurationTest < Minitest::Test
   end
 
   def test_log_queue_metrics_warns_once_when_enabled_and_is_silent_when_false
-    log = StringIO.new
-    @configuration.logger = Logger.new(log)
+    log = capture_logs(@configuration)
 
     @configuration.log_queue_metrics = false
     assert_empty log.string

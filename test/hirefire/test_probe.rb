@@ -169,14 +169,14 @@ class HireFire::ProbeTest < Minitest::Test
   end
 
   def test_log_lines_carry_the_round_time_the_number_of_operations_and_each_operation
-    io = StringIO.new
+    logger, io = capture_logger
     probe = HireFire::Probe.start
     probe.record({"adapter" => "sidekiq", "strategy" => "jqs", "queues" => %w[default mailers]}, 4.25)
     probe.record({"strategy" => "jql"}, 1)
 
-    probe.log_to(Logger.new(io))
+    probe.log_to(logger)
 
-    lines = io.string.lines.map { |line| line[/\[HireFire\].*/] }
+    lines = log_lines(io)
     assert_match(/\A\[HireFire\] sample_job_queues wave_ms=\d+\.\d+ ops=2\z/, lines[0])
     assert_equal '[HireFire] sample adapter="sidekiq" strategy=jqs queues=default,mailers ms=4.25', lines[1]
     assert_equal "[HireFire] sample adapter=nil strategy=jql queues= ms=1.0", lines[2]
@@ -184,11 +184,11 @@ class HireFire::ProbeTest < Minitest::Test
   end
 
   def test_a_log_line_writes_an_adapter_name_that_would_break_it_as_an_escape
-    io = StringIO.new
+    logger, io = capture_logger
     probe = HireFire::Probe.start
     probe.record({"adapter" => "side\u{85}kiq", "strategy" => "jqs", "queues" => []}, 1)
 
-    probe.log_to(Logger.new(io))
+    probe.log_to(logger)
 
     assert_includes io.string, 'sample adapter="side\x85kiq" strategy=jqs'
   end

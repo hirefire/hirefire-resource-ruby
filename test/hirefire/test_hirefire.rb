@@ -102,26 +102,17 @@ class HireFireTest < Minitest::Test
         "HireFire-Lease-Granted" => "true",
         "HireFire-Sample-Frequency" => "15"
       }, body: {version: 1, job_queues: [{name: "worker", strategy: "jql", adapter: nil, queues: [], options: {}}]}.to_json)
-    original_tick = HireFire::Dispatcher::Session::TICK
-    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-    HireFire::Dispatcher::Session.const_set(:TICK, 0.01)
+    with_tick(0.01) do
+      HireFire.boot
+      assert HireFire.configuration.dispatcher.running?
+      HireFire.configure do |config|
+        config.dyno(:worker) { 42 }
+      end
 
-    HireFire.boot
-    assert HireFire.configuration.dispatcher.running?
-    HireFire.configure do |config|
-      config.dyno(:worker) { 42 }
+      wait_until { bodies.any? }
+      assert_equal 42, bodies.dig(0, 0, "metrics", "jql")&.values&.first
+      assert_equal "worker", bodies.dig(0, 0, "name")
     end
-
-    400.times do
-      break if bodies.any?
-
-      sleep(0.005)
-    end
-    assert_equal 42, bodies.dig(0, 0, "metrics", "jql")&.values&.first
-    assert_equal "worker", bodies.dig(0, 0, "name")
-  ensure
-    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-    HireFire::Dispatcher::Session.const_set(:TICK, original_tick)
   end
 
   def test_boot_returns_for_a_name_variable_that_is_not_valid_utf8
@@ -216,45 +207,33 @@ class HireFireTest < Minitest::Test
   end
 
   def test_after_fork_in_child_web_without_token_does_not_start_or_abandon
-    ENV.delete("HIREFIRE_TOKEN")
     ENV["DYNO"] = "web.1"
-    HireFire.reset
     assert HireFire.configuration.prefork_web_handoff?
     HireFire::Dispatcher.any_instance.expects(:start).never
     HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).never
 
     HireFire.after_fork_in_child
-  ensure
-    HireFire.reset
   end
 
   def test_after_fork_in_child_job_only_abandons_inherited_state
-    ENV.delete("HIREFIRE_SERVICE_NAME")
-    ENV.delete("RENDER_SERVICE_TYPE")
-    ENV.delete("RENDER_SERVICE_NAME")
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "worker.1"
-    HireFire.reset
     refute HireFire.configuration.prefork_web_handoff?
     HireFire::Dispatcher.any_instance.expects(:start).never
     HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).once
 
     HireFire.after_fork_in_child
-  ensure
-    HireFire.reset
   end
 
   def test_after_fork_in_child_logs_start_failure
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     HireFire::Dispatcher.any_instance.stubs(:start).raises(RuntimeError, "spawn failed")
 
     HireFire.after_fork_in_child
 
     assert_includes log.string, "[HireFire] After-fork restart failed: RuntimeError: spawn failed"
-    assert_includes log.string, "spawn failed"
   end
 
   def test_after_daemonizing_the_dispatcher_starts_again_only_when_it_ran_before
@@ -265,8 +244,7 @@ class HireFireTest < Minitest::Test
   end
 
   def test_a_failed_start_after_daemonizing_is_logged_and_does_not_raise
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     HireFire::Dispatcher.any_instance.stubs(:start).raises(RuntimeError, "spawn failed")
 
     HireFire.after_daemon(true)
@@ -277,8 +255,7 @@ class HireFireTest < Minitest::Test
   def test_a_failure_while_a_parent_waits_for_its_children_is_logged_and_a_later_fork_is_watched_again
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
-    log = StringIO.new
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
     Process.stubs(:kill).raises(RuntimeError, "kill boom")
 
     with_tick(0.01) do
@@ -456,11 +433,7 @@ class HireFireTest < Minitest::Test
   end
 
   def test_after_fork_in_parent_is_noop_for_job_only_process
-    ENV.delete("HIREFIRE_SERVICE_NAME")
-    ENV.delete("RENDER_SERVICE_TYPE")
-    ENV.delete("RENDER_SERVICE_NAME")
     ENV["DYNO"] = "worker.1"
-    HireFire.reset
     refute HireFire.configuration.prefork_web_handoff?
 
     called = false
@@ -470,17 +443,13 @@ class HireFireTest < Minitest::Test
 
     HireFire.after_fork_in_parent(Process.pid)
     refute called, "job-only parent must not stop_dispatcher on fork"
-  ensure
-    HireFire.reset
   end
 
   def test_after_fork_in_parent_logs_stop_failure
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
-    log = StringIO.new
-    config = HireFire.configuration
-    config.logger = Logger.new(log)
-    config.define_singleton_method(:stop_dispatcher) do |flush: true|
+    log = capture_logs
+    HireFire.configuration.define_singleton_method(:stop_dispatcher) do |flush: true|
       raise "kaboom"
     end
 
@@ -537,8 +506,6 @@ class HireFireTest < Minitest::Test
     assert_equal "running", status
     refute HireFire.configuration.dispatcher.running?,
       "prefork parent must stop after fork so it does not claim empty web liveness"
-  ensure
-    HireFire.reset
   end
 
   def test_real_fork_keeps_job_only_parent_running
@@ -576,8 +543,6 @@ class HireFireTest < Minitest::Test
     assert_equal "stopped,empty", status
     assert HireFire.configuration.dispatcher.running?,
       "fork-per-job parent must keep reporting after Process._fork"
-  ensure
-    HireFire.reset
   end
 
   def test_at_exit_stops_the_dispatcher
@@ -619,8 +584,6 @@ class HireFireTest < Minitest::Test
     Process.wait(pid)
 
     assert_equal "stopped_from_running", status
-  ensure
-    HireFire.reset
   end
 
   def test_a_fork_that_resque_makes_for_a_job_is_no_handover
@@ -831,22 +794,7 @@ class HireFireTest < Minitest::Test
     depth.zero? ? fork(&child) : fork_below(depth - 1, &child)
   end
 
-  def with_tick(seconds)
-    original = HireFire::Dispatcher::Session::TICK
-    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-    HireFire::Dispatcher::Session.const_set(:TICK, seconds)
-    yield
-  ensure
-    HireFire::Dispatcher::Session.send(:remove_const, :TICK)
-    HireFire::Dispatcher::Session.const_set(:TICK, original)
-  end
-
-  def wait_until(seconds = 3)
-    (seconds / 0.005).to_i.times do
-      return if yield
-
-      sleep(0.005)
-    end
-    flunk "the condition was not met within #{seconds} seconds"
+  def with_tick(seconds, &block)
+    with_const(HireFire::Dispatcher::Session, :TICK, seconds, &block)
   end
 end

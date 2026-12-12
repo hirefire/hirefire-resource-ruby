@@ -5,8 +5,7 @@ require "test_helper"
 class HireFire::OnceTest < Minitest::Test
   def setup
     super
-    @log = StringIO.new
-    HireFire.configuration.logger = Logger.new(@log)
+    @log = capture_logs
     @once = HireFire::Once.new(HireFire.configuration)
   end
 
@@ -31,7 +30,7 @@ class HireFire::OnceTest < Minitest::Test
     @once.log(:error, :unknown_adapter, ["worker", "sidekiq"]) { "fourth" }
     @once.log(:error, :unknown_adapter, "worker") { "fifth" }
 
-    assert_equal %w[first second third fourth], @log.string.lines.map { |line| line.split.last }
+    assert_equal %w[first second third fourth], log_lines(@log)
   end
 
   def test_the_line_is_logged_at_the_level_given
@@ -69,8 +68,7 @@ class HireFire::OnceTest < Minitest::Test
   end
 
   def test_the_logger_in_use_when_the_line_is_due_receives_it
-    later = StringIO.new
-    HireFire.configuration.logger = Logger.new(later)
+    later = capture_logs
 
     @once.log(:warn, :swapped) { "to the new logger" }
 
@@ -83,6 +81,6 @@ class HireFire::OnceTest < Minitest::Test
     broken.define_singleton_method(:warn) { |_message| raise IOError, "closed stream" }
     HireFire.configuration.logger = broken
 
-    @once.log(:warn, :broken) { "lost" }
+    assert_nil @once.log(:warn, :broken) { "lost" }
   end
 end

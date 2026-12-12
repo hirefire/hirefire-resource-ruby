@@ -5,18 +5,8 @@ require "test_helper"
 class HireFire::Dispatcher::FailureLogTest < Minitest::Test
   def setup
     super
-    @log = StringIO.new
-    HireFire.configuration.logger = Logger.new(@log)
+    @log = capture_logs
     @failure_log = HireFire::Dispatcher::FailureLog.new("Dispatch", HireFire.configuration)
-  end
-
-  def lines
-    @log.string.lines.map { |line| line[/\[HireFire\].*/] }
-  end
-
-  def fail_at(seconds)
-    HireFire::Clock.stubs(:monotonic).returns(1_000.0 + seconds)
-    @failure_log.failed(RuntimeError.new("down"))
   end
 
   def test_the_first_failure_is_logged_without_a_count
@@ -77,5 +67,16 @@ class HireFire::Dispatcher::FailureLogTest < Minitest::Test
     @failure_log.record("Dropped a payload.")
 
     assert_equal ["[HireFire] Dropped a payload.", "[HireFire] Dropped a payload. (3 failed attempts in a row)"], lines
+  end
+
+  private
+
+  def lines
+    log_lines(@log)
+  end
+
+  def fail_at(seconds)
+    HireFire::Clock.stubs(:monotonic).returns(1_000.0 + seconds)
+    @failure_log.failed(RuntimeError.new("down"))
   end
 end

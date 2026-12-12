@@ -3,7 +3,7 @@
 require "socket"
 
 class FakeServer
-  Request = Struct.new(:verb, :path, :headers, :body, :at) do
+  Request = Struct.new(:verb, :path, :headers, :body) do
     def header(name)
       headers.find { |key, _| key.casecmp?(name) }&.last
     end
@@ -14,9 +14,8 @@ class FakeServer
   attr_reader :port
   attr_accessor :on_accept
 
-  def initialize(record: true, &handler)
+  def initialize(&handler)
     @handler = handler
-    @record = record
     @counts = Hash.new(0)
     @on_accept = nil
     @requests = []
@@ -54,14 +53,11 @@ class FakeServer
     @mutex.synchronize { @sockets.count { |socket| !socket.closed? } }
   end
 
-  def handler=(handler)
-    @mutex.synchronize { @handler = handler }
-  end
-
   def stop
     close(@server)
     @mutex.synchronize { @sockets.dup }.each { |socket| close(socket) }
     @thread.join(1)
+    @mutex.synchronize { @workers.dup }.each { |worker| worker.join(1) }
   end
 
   private
@@ -96,14 +92,13 @@ class FakeServer
       request = read_request(client) or break
       break ignore(client, request) unless request.header("Authorization")&.start_with?("Bearer ")
 
-      handler = @mutex.synchronize do
+      @mutex.synchronize do
         @accepted += 1 if first
         @counts[request.path] += 1
-        @requests << request if @record
-        @handler
+        @requests << request
       end
       first = false
-      break unless respond(client, handler.call(request))
+      break unless respond(client, @handler.call(request))
     end
   rescue IOError, SystemCallError
     nil
@@ -116,7 +111,7 @@ class FakeServer
   end
 
   def ignore(client, request)
-    @mutex.synchronize { @ignored << request if @record }
+    @mutex.synchronize { @ignored << request }
     client.write(format_response(status: 404, headers: {"Connection" => "close"}))
   end
 
@@ -133,7 +128,7 @@ class FakeServer
     end
     length = headers.find { |name, _| name.casecmp?("Content-Length") }&.last.to_i
     body = length.positive? ? client.read(length) : ""
-    Request.new(verb: verb, path: path, headers: headers, body: body.to_s, at: Process.clock_gettime(Process::CLOCK_MONOTONIC))
+    Request.new(verb: verb, path: path, headers: headers, body: body.to_s)
   end
 
   def respond(client, action)

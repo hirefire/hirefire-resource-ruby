@@ -32,9 +32,10 @@ class HireFire::Macro::UtilityTest < Minitest::Test
   end
 
   def test_empty_queues_disallowed_raises
-    assert_raises HireFire::Errors::MissingQueueError do
+    error = assert_raises(HireFire::Errors::MissingQueueError) do
       normalize_queues([], allow_empty: false)
     end
+    assert_match(/queue/i, error.message)
   end
 
   def test_drops_blank_entries
@@ -43,20 +44,13 @@ class HireFire::Macro::UtilityTest < Minitest::Test
   end
 
   def test_only_blank_entries_raise_when_empty_is_disallowed
-    assert_raises HireFire::Errors::MissingQueueError do
+    assert_raises(HireFire::Errors::MissingQueueError) do
       normalize_queues(["  ", ""], allow_empty: false)
     end
   end
 
   def test_only_blank_entries_return_empty_when_empty_is_allowed
     assert_equal Set.new, normalize_queues(["  ", ""], allow_empty: true)
-  end
-
-  def test_missing_queue_error_message
-    error = assert_raises HireFire::Errors::MissingQueueError do
-      normalize_queues([], allow_empty: false)
-    end
-    assert_match(/queue/i, error.message)
   end
 
   def test_adapter_loads_utility_without_gem_entrypoint

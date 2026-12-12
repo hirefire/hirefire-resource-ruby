@@ -3,10 +3,6 @@
 require "test_helper"
 
 class HireFire::Source::JobQueuesTest < Minitest::Test
-  def buffer
-    HireFire.configuration.buffer
-  end
-
   def test_find_by_name_returns_nil_for_missing
     HireFire.configure { |config| config.dyno(:worker) { 1 } }
     assert_nil HireFire.configuration.job_queues.find_by_name("missing")

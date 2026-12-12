@@ -5,15 +5,6 @@ require "test_helper"
 class HireFire::Dispatcher::PayloadTest < Minitest::Test
   Payload = HireFire::Dispatcher::Payload
 
-  def build(data, liveness: nil, since: nil, trace: nil, open_until: nil, &omitted)
-    omitted ||= ->(name, strategy) { flunk "#{strategy} of #{name} was left out" }
-    Payload.build(data, liveness: liveness, since: since, trace: trace, open_until: open_until, &omitted)
-  end
-
-  def rqt(sum, count)
-    {sum: sum, count: count}
-  end
-
   def test_an_empty_buffer_without_liveness_gives_no_entry_and_no_watermark
     assert_equal [[], nil], build({})
   end
@@ -180,5 +171,16 @@ class HireFire::Dispatcher::PayloadTest < Minitest::Test
 
     assert_equal [{"name" => "worker", "metrics" => {"jqs" => {"1000" => 1}}}, {"name" => "mailer", "metrics" => {"jqs" => {"1000" => 2}}}], stripped
     assert Payload.traced?(traced)
+  end
+
+  private
+
+  def build(data, liveness: nil, since: nil, trace: nil, open_until: nil, &omitted)
+    omitted ||= ->(name, strategy) { flunk "#{strategy} of #{name} was left out" }
+    Payload.build(data, liveness: liveness, since: since, trace: trace, open_until: open_until, &omitted)
+  end
+
+  def rqt(sum, count)
+    {sum: sum, count: count}
   end
 end

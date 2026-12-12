@@ -4,15 +4,10 @@ require "test_helper"
 require "timeout"
 
 class HireFire::DispatcherTest < Minitest::Test
-  def log
-    @log ||= StringIO.new
-  end
-
   def setup
     super
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
-    WebMock.reset_executed_requests!
-    HireFire.configuration.logger = Logger.new(log)
+    @log = capture_logs
     @prefork_wait = HireFire::Dispatcher::Session::PREFORK_WAIT
     set_prefork_wait(0)
   end
@@ -43,7 +38,7 @@ class HireFire::DispatcherTest < Minitest::Test
     Thread.stubs(:new).raises(ThreadError.new("cannot create thread"))
     refute dispatcher.start
     refute dispatcher.running?
-    assert_includes log.string, "[HireFire] Could not start dispatcher: ThreadError: cannot create thread"
+    assert_includes @log.string, "[HireFire] Could not start dispatcher: ThreadError: cannot create thread"
 
     Thread.unstub(:new)
     assert dispatcher.start
@@ -56,7 +51,7 @@ class HireFire::DispatcherTest < Minitest::Test
     dispatcher = configure_web_only
 
     assert dispatcher.start
-    wait_until { bodies.any? }
+    wait_until(log: @log) { bodies.any? }
     assert dispatcher.running?
 
     assert dispatcher.stop
@@ -65,7 +60,7 @@ class HireFire::DispatcherTest < Minitest::Test
     HireFire.configuration.buffer.sample("web", "rqt", 7)
 
     assert dispatcher.start
-    wait_until { bodies.any? { |body| body.first["metrics"]["rqt"].value?([7.0, 1]) } }
+    wait_until(log: @log) { bodies.any? { |body| body.first["metrics"]["rqt"].value?([7.0, 1]) } }
     dispatcher.stop
   end
 
@@ -75,7 +70,7 @@ class HireFire::DispatcherTest < Minitest::Test
 
     Timecop.freeze(Time.at(1000)) do
       assert dispatcher.start
-      wait_until { bodies.size == 1 }
+      wait_until(log: @log) { bodies.size == 1 }
       HireFire.configuration.buffer.sample("web", "rqt", 7)
       assert dispatcher.stop(flush: false)
     end
@@ -160,7 +155,7 @@ class HireFire::DispatcherTest < Minitest::Test
 
     seconds = seconds_to { assert dispatcher.stop }
     assert_operator seconds, :<, 1
-    refute_includes log.string, "final flush is skipped"
+    refute_includes @log.string, "final flush is skipped"
   ensure
     sampler_gate << 0
   end
@@ -177,19 +172,19 @@ class HireFire::DispatcherTest < Minitest::Test
     HireFire::Client.any_instance.stubs(:close).with { closes += 1 }
     dispatcher = configure_web_only
 
-    with_dispatcher_const(:JOIN_TIMEOUT, 0.05) do
+    with_const(HireFire::Dispatcher, :JOIN_TIMEOUT, 0.05) do
       assert dispatcher.start
       Timeout.timeout(2) { entered.pop }
       seconds = seconds_to { assert dispatcher.stop }
 
       assert_operator seconds, :<, 1
-      assert_includes log.string, "The dispatch loop did not stop within 0.05 seconds. The final flush is skipped."
+      assert_includes @log.string, "The dispatch loop did not stop within 0.05 seconds. The final flush is skipped."
       assert_requested ingest, times: 1
       refute dispatcher.running?
       assert_equal 0, closes
 
       gate << true
-      wait_until { closes == 1 }
+      wait_until(log: @log) { closes == 1 }
     end
   ensure
     gate << true
@@ -266,8 +261,8 @@ class HireFire::DispatcherTest < Minitest::Test
       assert_equal 1, lease_calls
 
       lease_release << true
-      wait_until { lease_calls >= 2 }
-      wait_until { loop_threads("hirefire-sample").any? }
+      wait_until(log: @log) { lease_calls >= 2 }
+      wait_until(log: @log) { loop_threads("hirefire-sample").any? }
       assert_equal 0, releases
       dispatcher.stop(flush: false)
     end
@@ -288,17 +283,17 @@ class HireFire::DispatcherTest < Minitest::Test
 
       HireFire.configuration.dyno(:worker) { 42 }
       names = %w[hirefire-dispatch hirefire-lease hirefire-sample]
-      wait_until { names.all? { |name| loop_threads(name).any? } }
-      wait_until { WebMock::RequestRegistry.instance.times_executed(lease.request_pattern).positive? }
+      wait_until(log: @log) { names.all? { |name| loop_threads(name).any? } }
+      wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(lease.request_pattern).positive? }
       names.each { |name| assert loop_threads(name).all? { |thread| thread.thread_variable_get(:fork_safe) }, name }
 
       first_lease = loop_threads("hirefire-lease").first
       first_lease.kill.join
-      wait_until { loop_threads("hirefire-lease").any? { |thread| !thread.equal?(first_lease) } }
+      wait_until(log: @log) { loop_threads("hirefire-lease").any? { |thread| !thread.equal?(first_lease) } }
 
       first_sample = loop_threads("hirefire-sample").first
       first_sample.kill.join
-      wait_until { loop_threads("hirefire-sample").any? { |thread| !thread.equal?(first_sample) } }
+      wait_until(log: @log) { loop_threads("hirefire-sample").any? { |thread| !thread.equal?(first_sample) } }
 
       loop_threads("hirefire-dispatch").each { |thread| thread.kill.join }
       refute dispatcher.running?
@@ -316,7 +311,7 @@ class HireFire::DispatcherTest < Minitest::Test
 
     with_tick(0.01) do
       assert dispatcher.start
-      wait_until { log.string.include?("[HireFire] Exception: outside every rescue") }
+      wait_until(log: @log) { @log.string.include?("[HireFire] Exception: outside every rescue") }
       sleep(0.05)
 
       assert_equal 1, loop_threads("hirefire-sample").size
@@ -333,7 +328,7 @@ class HireFire::DispatcherTest < Minitest::Test
 
     with_tick(0.01) do
       assert dispatcher.start
-      wait_until { loop_threads("hirefire-lease").any? }
+      wait_until(log: @log) { loop_threads("hirefire-lease").any? }
       sleep(0.08)
 
       assert_equal 1, loop_threads("hirefire-dispatch").size
@@ -364,7 +359,7 @@ class HireFire::DispatcherTest < Minitest::Test
       Timeout.timeout(2) { entered.pop }
       Timecop.travel(Time.now + 6)
 
-      wait_until { WebMock::RequestRegistry.instance.times_executed(lease.request_pattern) >= 2 }
+      wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(lease.request_pattern) >= 2 }
       assert_equal 1, gate.num_waiting
     ensure
       Timecop.return
@@ -383,7 +378,7 @@ class HireFire::DispatcherTest < Minitest::Test
       sleep(0.08)
       assert_not_requested lease
       assert_not_requested ingest
-      wait_until { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
+      wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
       dispatcher.stop
     end
 
@@ -392,7 +387,7 @@ class HireFire::DispatcherTest < Minitest::Test
       assert dispatcher.start
       seconds = seconds_to { assert dispatcher.stop(flush: false) }
       assert_operator seconds, :<, 1
-      wait_until { loop_threads("hirefire-dispatch").empty? }
+      wait_until(log: @log) { loop_threads("hirefire-dispatch").empty? }
       assert_not_requested lease
       assert_not_requested ingest
     end
@@ -400,18 +395,18 @@ class HireFire::DispatcherTest < Minitest::Test
     HireFire.configuration.mark_http_active!
     with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 5) do
       assert dispatcher.start
-      wait_until { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
+      wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
       dispatcher.stop
     end
 
     HireFire.reset
-    HireFire.configuration.logger = Logger.new(log)
+    @log = capture_logs
     ENV["DYNO"] = "worker.1"
     WebMock.reset_executed_requests!
     dispatcher = configure_workers_only
     with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 5) do
       assert dispatcher.start
-      wait_until { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
+      wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
       dispatcher.stop
     end
   end
@@ -461,7 +456,7 @@ class HireFire::DispatcherTest < Minitest::Test
 
     Timecop.freeze(Time.at(1000)) do
       assert dispatcher.start
-      wait_until { bodies.size == 1 }
+      wait_until(log: @log) { bodies.size == 1 }
       HireFire.configuration.buffer.sample("web", "rqt", 7)
 
       child_pid = Process.pid + 1
@@ -469,7 +464,7 @@ class HireFire::DispatcherTest < Minitest::Test
       refute dispatcher.running?
       Timecop.travel(Time.at(1030))
       assert dispatcher.start
-      wait_until { bodies.size == 2 }
+      wait_until(log: @log) { bodies.size == 2 }
     end
 
     assert_equal ["1030"], bodies[1][0].dig("metrics", "rqt").keys
@@ -492,7 +487,7 @@ class HireFire::DispatcherTest < Minitest::Test
     bodies.clear
     HireFire.configuration.buffer.sample("web", "rqt", 11)
     assert dispatcher.start
-    wait_until { bodies.any? { |body| body.first["metrics"]["rqt"].value?([11.0, 1]) } }
+    wait_until(log: @log) { bodies.any? { |body| body.first["metrics"]["rqt"].value?([11.0, 1]) } }
     dispatcher.stop
   end
 
@@ -502,8 +497,8 @@ class HireFire::DispatcherTest < Minitest::Test
 
     dispatcher.abandon_inherited_state!
 
-    assert_includes log.string, "[HireFire] Could not abandon inherited dispatcher state: RuntimeError: reinit boom redis://***@host"
-    refute_includes log.string, "secret"
+    assert_includes @log.string, "[HireFire] Could not abandon inherited dispatcher state: RuntimeError: reinit boom redis://***@host"
+    refute_includes @log.string, "secret"
   end
 
   private
@@ -546,35 +541,6 @@ class HireFire::DispatcherTest < Minitest::Test
 
   def loop_threads(name)
     Thread.list.select { |thread| thread.name == name && thread.alive? }
-  end
-
-  def wait_until(seconds = 2)
-    (seconds / 0.005).to_i.times do
-      return if yield
-
-      sleep(0.005)
-    end
-    flunk "the condition was not met within #{seconds} seconds. Log:\n#{log.string}"
-  end
-
-  def seconds_to
-    started = Time.now
-    yield
-    Time.now - started
-  end
-
-  def with_const(owner, name, value)
-    original = owner.const_get(name)
-    owner.send(:remove_const, name)
-    owner.const_set(name, value)
-    yield
-  ensure
-    owner.send(:remove_const, name)
-    owner.const_set(name, original)
-  end
-
-  def with_dispatcher_const(name, value, &block)
-    with_const(HireFire::Dispatcher, name, value, &block)
   end
 
   def with_tick(seconds, &block)

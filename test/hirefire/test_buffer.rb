@@ -3,12 +3,8 @@
 require "test_helper"
 
 class HireFire::BufferTest < Minitest::Test
-  def buffer
-    @buffer ||= HireFire::Buffer.new
-  end
-
   def test_sample_rqt_accumulates_sum_and_count
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 10)
       buffer.sample("web", "rqt", 20)
       buffer.sample("web", "rqt", 30)
@@ -19,7 +15,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_discard_clears_all_strategies
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 7)
       buffer.sample("worker", "jql", 5)
       buffer.sample("web", "cpu", 12.5)
@@ -31,7 +27,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_rqt_caps_count_at_sample_count_limit
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       series = buffer.send(:series_for, "web", "rqt")
       series[100] = {sum: 0.0, count: HireFire::Buffer::SAMPLE_COUNT_LIMIT}
       buffer.sample("web", "rqt", 1)
@@ -44,7 +40,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_sample_ignores_non_finite_and_non_numeric
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", Float::NAN)
       buffer.sample("web", "rqt", Float::INFINITY)
       buffer.sample("web", "cpu", "nope")
@@ -57,7 +53,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_reinit_after_fork_clears_metrics_and_replaces_mutex
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 7)
       old_mutex = buffer.instance_variable_get(:@mutex)
 
@@ -69,14 +65,14 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_rejects_non_rqt_strategy
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.repopulate("web", "cpu", {100 => {sum: 1.0, count: 1}})
       assert_empty buffer.flush
     end
   end
 
   def test_non_rqt_latest_wins_bare_scalar
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("worker", "jqs", 1)
       buffer.sample("worker", "jqs", 99)
       buffer.sample("web", "cpu", 10.0)
@@ -89,11 +85,11 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_sample_rqt_groups_by_timestamp
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 12)
     end
 
-    Timecop.freeze Time.at(101) do
+    Timecop.freeze(Time.at(101)) do
       buffer.sample("web", "rqt", 8)
     end
 
@@ -133,7 +129,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_flush_returns_and_resets
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 5)
       buffer.sample("worker", "jql", 10)
     end
@@ -147,7 +143,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_multi_strategy_under_one_name
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", "rqt", 12)
       buffer.sample("web", "cpu", 37.5)
     end
@@ -179,7 +175,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_rqt_within_ttl
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.repopulate("web", "rqt", {
         90 => {sum: 5.0, count: 1},
         30 => {sum: 10.0, count: 1}
@@ -191,8 +187,8 @@ class HireFire::BufferTest < Minitest::Test
     refute data["web"]["rqt"].key?(30)
   end
 
-  def test_vector_c_repopulate_merge_sum_and_count
-    Timecop.freeze Time.at(100) do
+  def test_repopulate_merges_sum_and_count_with_later_samples
+    Timecop.freeze(Time.at(100)) do
       buffer.repopulate("web", "rqt", {100 => {sum: 10.0, count: 1}})
       buffer.sample("web", "rqt", 15)
       buffer.sample("web", "rqt", 15)
@@ -202,7 +198,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_clamps_to_sample_count_limit
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       limit = HireFire::Buffer::SAMPLE_COUNT_LIMIT
       buffer.repopulate("web", "rqt", {100 => {sum: limit.to_f, count: limit}})
       buffer.repopulate("web", "rqt", {100 => {sum: 100.0, count: 100}})
@@ -213,7 +209,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_keeps_a_bucket_at_exactly_the_count_limit_as_it_is
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       limit = HireFire::Buffer::SAMPLE_COUNT_LIMIT
       buffer.repopulate("web", "rqt", {100 => {sum: 7.7, count: limit}})
 
@@ -222,7 +218,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_rqt_ttl_boundary
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.repopulate("web", "rqt", {39 => {sum: 5.0, count: 1}, 40 => {sum: 6.0, count: 1}})
     end
 
@@ -231,7 +227,7 @@ class HireFire::BufferTest < Minitest::Test
 
   def test_custom_ttl_is_honored_by_repopulate
     custom = HireFire::Buffer.new(ttl: 10)
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       custom.repopulate("web", "rqt", {
         95 => {sum: 1.0, count: 1},
         80 => {sum: 2.0, count: 1}
@@ -244,7 +240,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_sample_coerces_symbol_strategy_to_string
-    Timecop.freeze Time.at(100) do
+    Timecop.freeze(Time.at(100)) do
       buffer.sample("web", :rqt, 3)
     end
 
@@ -275,7 +271,7 @@ class HireFire::BufferTest < Minitest::Test
   end
 
   def test_repopulate_skips_a_second_without_samples
-    Timecop.freeze Time.at(200) do
+    Timecop.freeze(Time.at(200)) do
       buffer.repopulate("web", "rqt", {
         191 => {sum: 0.0, count: 0},
         193 => {sum: 9.0, count: 1}
@@ -283,5 +279,11 @@ class HireFire::BufferTest < Minitest::Test
     end
 
     assert_equal({193 => {sum: 9.0, count: 1}}, buffer.flush["web"]["rqt"])
+  end
+
+  private
+
+  def buffer
+    @buffer ||= HireFire::Buffer.new
   end
 end

@@ -5,12 +5,6 @@ require "test_helper"
 class HireFire::PlanTest < Minitest::Test
   BUNNY_FALLBACKS = %w[AMQP_URL RABBITMQ_URL RABBITMQ_BIGWIG_URL CLOUDAMQP_URL].freeze
 
-  def teardown
-    super
-    ENV.delete("HIREFIRE_BUNNY_URL")
-    ENV.delete("HIREFIRE_AMQP_URL")
-  end
-
   def test_every_planned_adapter_takes_the_strategies_and_options_the_server_sends
     size_only = %w[resque bunny]
     waiting_only = %w[bunny]
@@ -90,22 +84,21 @@ class HireFire::PlanTest < Minitest::Test
     assert_equal({reuse_connection: true, amqp_url: ENV["HIREFIRE_BUNNY_URL"]}, options)
     assert_equal "amqps://***@bunny.example/vhost", HireFire::Macro::Bunny.plan_source(**options)
 
-    saved = BUNNY_FALLBACKS.to_h { |key| [key, ENV.delete(key)] }
-    ENV["CLOUDAMQP_URL"] = "amqps://user:secret@cloud.example/vhost"
-    assert_equal "amqps://***@cloud.example/vhost", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
+    with_env(BUNNY_FALLBACKS.to_h { |key| [key, nil] }) do
+      ENV["CLOUDAMQP_URL"] = "amqps://user:secret@cloud.example/vhost"
+      assert_equal "amqps://***@cloud.example/vhost", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
 
-    ENV.delete("CLOUDAMQP_URL")
-    assert_equal "amqp://***@localhost:5672", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
-  ensure
-    saved&.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+      ENV.delete("CLOUDAMQP_URL")
+      assert_equal "amqp://***@localhost:5672", HireFire::Macro::Bunny.plan_source(reuse_connection: true)
+    end
   end
 
   def test_a_hook_that_raises_is_logged_with_a_name_that_cannot_break_the_line
-    bad = stub_macro { |m| m.define_singleton_method(:before_sample_job_queues) { raise "before boom" } }
-    log = StringIO.new
+    bad = plan_adapter { |m| m.define_singleton_method(:before_sample_job_queues) { raise "before boom" } }
+    logger, log = capture_logger
 
     with_plan_adapters({"ba\u{85}d" => bad}, true) do
-      HireFire::Plan.around_job_queue_sample(Logger.new(log)) { :ok }
+      HireFire::Plan.around_job_queue_sample(logger) { :ok }
     end
 
     assert_includes log.string, '[HireFire] before_sample_job_queues for "ba\x85d" raised RuntimeError: before boom'
@@ -113,21 +106,21 @@ class HireFire::PlanTest < Minitest::Test
 
   def test_around_job_queue_sample_rescues_raising_before_hook_and_still_runs_body_and_after
     events = []
-    bad = stub_macro do |m|
+    bad = plan_adapter do |m|
       m.define_singleton_method(:before_sample_job_queues) { raise "before boom" }
       m.define_singleton_method(:after_sample_job_queues) { |_token| events << :bad_after }
     end
-    good = stub_macro do |m|
+    good = plan_adapter do |m|
       m.define_singleton_method(:before_sample_job_queues) do
         events << :good_before
         :tok
       end
       m.define_singleton_method(:after_sample_job_queues) { |token| events << [:good_after, token] }
     end
-    log = StringIO.new
+    logger, log = capture_logger
 
     result = with_plan_adapters({"bad" => bad, "good" => good}, true) do
-      HireFire::Plan.around_job_queue_sample(Logger.new(log)) do
+      HireFire::Plan.around_job_queue_sample(logger) do
         events << :body
         :ok
       end
@@ -140,18 +133,18 @@ class HireFire::PlanTest < Minitest::Test
 
   def test_around_job_queue_sample_rescues_raising_after_hook_and_still_runs_other_afters
     events = []
-    bad = stub_macro do |m|
+    bad = plan_adapter do |m|
       m.define_singleton_method(:before_sample_job_queues) { :bad }
       m.define_singleton_method(:after_sample_job_queues) { |_token| raise "after boom" }
     end
-    good = stub_macro do |m|
+    good = plan_adapter do |m|
       m.define_singleton_method(:before_sample_job_queues) { :good }
       m.define_singleton_method(:after_sample_job_queues) { |token| events << token }
     end
-    log = StringIO.new
+    logger, log = capture_logger
 
     result = with_plan_adapters({"bad" => bad, "good" => good}, true) do
-      HireFire::Plan.around_job_queue_sample(Logger.new(log)) { :ok }
+      HireFire::Plan.around_job_queue_sample(logger) { :ok }
     end
 
     assert_equal :ok, result
@@ -161,13 +154,13 @@ class HireFire::PlanTest < Minitest::Test
 
   def test_reinit_macros_after_fork_notifies_every_adapter_and_logs_failures
     called = []
-    bad = stub_macro { |m| m.define_singleton_method(:reinit_after_fork) { raise "reinit boom" } }
-    good = stub_macro { |m| m.define_singleton_method(:reinit_after_fork) { called << :good } }
-    other = stub_macro { |m| m.define_singleton_method(:reinit_after_fork) { called << :other } }
-    log = StringIO.new
+    bad = plan_adapter { |m| m.define_singleton_method(:reinit_after_fork) { raise "reinit boom" } }
+    good = plan_adapter { |m| m.define_singleton_method(:reinit_after_fork) { called << :good } }
+    other = plan_adapter { |m| m.define_singleton_method(:reinit_after_fork) { called << :other } }
+    logger, log = capture_logger
 
     with_plan_adapters({"bad" => bad, "good" => good, "other" => other}, true) do
-      HireFire::Plan.reinit_macros_after_fork(Logger.new(log))
+      HireFire::Plan.reinit_macros_after_fork(logger)
     end
 
     assert_equal [:good, :other], called
@@ -176,25 +169,15 @@ class HireFire::PlanTest < Minitest::Test
 
   def test_release_macros_reaches_every_adapter_and_logs_the_one_that_raises
     released = []
-    bad = stub_macro { |m| m.define_singleton_method(:release) { raise "release boom" } }
-    good = stub_macro { |m| m.define_singleton_method(:release) { released << :good } }
-    log = StringIO.new
+    bad = plan_adapter { |m| m.define_singleton_method(:release) { raise "release boom" } }
+    good = plan_adapter { |m| m.define_singleton_method(:release) { released << :good } }
+    logger, log = capture_logger
 
     with_plan_adapters({"bad" => bad, "good" => good}, true) do
-      HireFire::Plan.release_macros(Logger.new(log))
+      HireFire::Plan.release_macros(logger)
     end
 
     assert_equal [:good], released
     assert_includes log.string, %([HireFire] release for "bad" raised RuntimeError: release boom)
-  end
-
-  private
-
-  def stub_macro
-    Module.new.tap do |mod|
-      mod.extend(HireFire::Plan::Hooks)
-      mod.define_singleton_method(:library_loaded?) { true }
-      yield mod
-    end
   end
 end

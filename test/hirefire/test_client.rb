@@ -3,19 +3,9 @@
 require "test_helper"
 
 class HireFire::ClientTest < Minitest::Test
-  def client
-    @client ||= HireFire::Client.new(HireFire.configuration)
-  end
-
-  def log
-    @log ||= StringIO.new
-  end
-
   def setup
     super
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
-    WebMock.reset_executed_requests!
-    HireFire.configuration.logger = Logger.new(log)
   end
 
   def test_submit_samples_sends_payload_and_headers
@@ -83,18 +73,15 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_connection_bypasses_ambient_http_proxy
-    %w[http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY].each do |key|
-      ENV[key] = "http://proxy.invalid:8080"
+    proxy_vars = %w[http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY]
+    with_env(proxy_vars.to_h { |key| [key, "http://proxy.invalid:8080"] }) do
+      stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+      client.submit_samples("[]")
+      http = client.instance_variable_get(:@http)
+
+      assert_nil http.proxy_address
+      refute http.proxy_from_env?
     end
-
-    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
-    client.submit_samples("[]")
-    http = client.instance_variable_get(:@http)
-
-    assert_nil http.proxy_address
-    refute http.proxy_from_env?
-  ensure
-    %w[http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY].each { |key| ENV.delete(key) }
   end
 
   def test_connection_options_and_reuse
@@ -314,6 +301,7 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_plain_http_warning_only_for_non_loopback_hosts
+    log = capture_logs
     ENV["HIREFIRE_DATA_URL"] = "http://collector.example.com:8080"
     stub_request(:post, %r{\Ahttp://collector\.example\.com:8080/metrics/}).to_return(status: 200)
 
@@ -322,8 +310,7 @@ class HireFire::ClientTest < Minitest::Test
     HireFire::Client.new(HireFire.configuration).submit_samples("[]")
     assert_equal 1, log.string.scan("HIREFIRE_DATA_URL uses http, so the HireFire token is sent to collector.example.com in clear text. Use an https URL.").size
 
-    log.truncate(0)
-    log.rewind
+    log = capture_logs
     ["http://localhost:9999", "http://LocalHost:9999", "http://127.0.0.1:9999", "http://[::1]:9999", "https://collector.example.com"].each do |url|
       ENV["HIREFIRE_DATA_URL"] = url
       stub_request(:post, "#{url}/metrics/ingest").to_return(status: 200)
@@ -396,5 +383,11 @@ class HireFire::ClientTest < Minitest::Test
 
     assert client.submit_samples("[]").ok?
     refute looked_up
+  end
+
+  private
+
+  def client
+    @client ||= HireFire::Client.new(HireFire.configuration)
   end
 end

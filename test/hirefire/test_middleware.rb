@@ -4,10 +4,6 @@ require "test_helper"
 require "rack/mock"
 
 class HireFire::MiddlewareTest < Minitest::Test
-  def log
-    @log ||= StringIO.new
-  end
-
   def setup
     super
     @app = proc { |_| [200, {}, ["Hello"]] }
@@ -15,27 +11,12 @@ class HireFire::MiddlewareTest < Minitest::Test
     @request = Rack::MockRequest.new(@middleware)
   end
 
-  def enable_web_sampling(dyno: "web.1")
-    ENV["DYNO"] = dyno if dyno
-    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
-    HireFire::Dispatcher.any_instance.stubs(:start)
-  end
-
-  def single_threaded_env
-    Rack::MockRequest.env_for("/", "rack.multithread" => false)
-  end
-
-  def two_thread_env
-    puma = Struct.new(:options).new({max_threads: 2})
-    Rack::MockRequest.env_for("/", "rack.multithread" => true, "puma.config" => puma)
-  end
-
   def test_pass_through_without_token_skips_header_parsing_and_does_not_sample_or_start
     ENV["HIREFIRE_SERVICE_NAME"] = "api"
     HireFire::Dispatcher.any_instance.expects(:start).never
     @middleware.expects(:present_header).never
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       response = @request.get("/", "HTTP_X_REQUEST_START" => "1700000000000")
       assert_equal 200, response.status
       assert_equal "Hello", response.body
@@ -48,7 +29,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   def test_collects_web_sample_and_prefers_x_request_start_over_x_queue_start
     enable_web_sampling
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       status, headers, body = @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
       assert_equal 200, status
       assert_equal({}, headers)
@@ -73,7 +54,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     HireFire.configuration.dispatcher.expects(:start).once
     refute HireFire.configuration.rqt_enabled?
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
     end
 
@@ -84,7 +65,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   def test_normalizes_precision_units_prefixes_rounding_and_folded_headers
     enable_web_sampling
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       {
         "t=1700000000.250" => 750.0,
         "1700000000250" => 750.0,
@@ -107,7 +88,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   def test_unit_thresholds_lower_guard_and_upper_cap
     enable_web_sampling
 
-    Timecop.freeze Time.at(1_000_000_001) do
+    Timecop.freeze(Time.at(1_000_000_001)) do
       @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1000000000"))
       assert_equal({1_000_000_001 => {sum: 1000.0, count: 1}}, HireFire.configuration.buffer.flush.dig("web", "rqt"))
 
@@ -115,7 +96,7 @@ class HireFire::MiddlewareTest < Minitest::Test
       assert_nil HireFire.configuration.buffer.flush.dig("web", "rqt")
     end
 
-    Timecop.freeze Time.at(1_700_000_000) do
+    Timecop.freeze(Time.at(1_700_000_000)) do
       %w[1699999940000 1699999939999 1699999000000000000 100000000000 100000000000000 100000000000000000].each do |header|
         @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => header))
         assert_equal({1_700_000_000 => {sum: 60000.0, count: 1}}, HireFire.configuration.buffer.flush.dig("web", "rqt"), header)
@@ -125,7 +106,7 @@ class HireFire::MiddlewareTest < Minitest::Test
 
   def test_ignores_missing_unparseable_negative_and_non_finite_headers
     enable_web_sampling
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
 
     [nil, "garbage", "t=0.05", "-1700000000250", "NaN", "Infinity", "t=Infinity", "1e500"].each do |value|
       env = value ? Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => value) : Rack::MockRequest.env_for("/")
@@ -145,7 +126,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     ENV.delete("DYNO")
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
     HireFire::Dispatcher.any_instance.stubs(:start)
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
       assert_empty HireFire.configuration.buffer.flush
     end
@@ -154,7 +135,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     ENV.delete("DYNO")
     ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
     HireFire::Dispatcher.any_instance.expects(:start).never
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       %w[run.4821 release.7310].each do |dyno|
         ENV["DYNO"] = dyno
         @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
@@ -169,7 +150,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     HireFire.configure { |config| config.log_queue_metrics = true }
     twice = Rack::MockRequest.new(HireFire::Middleware.new(@middleware))
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       env = Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")
       out, = capture_io { HireFire::Middleware.new(@middleware).call(env) }
       assert_equal true, env["hirefire.measured"]
@@ -182,11 +163,12 @@ class HireFire::MiddlewareTest < Minitest::Test
   end
 
   def test_log_queue_metrics_emits_router_line_only_when_enabled
-    Timecop.freeze Time.at(1_700_000_001) do
-      assert_empty capture { @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")) }
+    Timecop.freeze(Time.at(1_700_000_001)) do
+      output, = capture_io { @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")) }
+      assert_empty output
 
       HireFire.configure { |config| config.log_queue_metrics = true }
-      output = capture { @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")) }
+      output, = capture_io { @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")) }
       assert_includes output, "[hirefire:router] queue=1000ms"
     end
   end
@@ -264,19 +246,17 @@ class HireFire::MiddlewareTest < Minitest::Test
       assert_nil HireFire.configuration.requests.open_until
     end
 
-    proxy = ::Rack::BodyProxy
-    ::Rack.send(:remove_const, :BodyProxy)
-    assert_equal [200, {}, ["Hello"]], @middleware.call(single_threaded_env)
-    assert_nil HireFire.configuration.requests.open_until
-  ensure
-    ::Rack.const_set(:BodyProxy, proxy) if proxy && !defined?(::Rack::BodyProxy)
+    without_const(::Rack, :BodyProxy) do
+      assert_equal [200, {}, ["Hello"]], @middleware.call(single_threaded_env)
+      assert_nil HireFire.configuration.requests.open_until
+    end
   end
 
   def test_internal_failures_do_not_break_requests_and_log_once_per_error_class
     enable_web_sampling
-    HireFire.configuration.logger = Logger.new(log)
+    log = capture_logs
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       HireFire::Source::HTTP.any_instance.stubs(:sample).raises(StandardError, "sample boom")
       HireFire.configuration.dispatcher.expects(:start).never
       3.times do
@@ -306,7 +286,7 @@ class HireFire::MiddlewareTest < Minitest::Test
     HireFire.configuration.logger = raising_logger
     HireFire::Source::HTTP.any_instance.stubs(:sample).raises("sampling blew up")
 
-    Timecop.freeze Time.at(1_700_000_001) do
+    Timecop.freeze(Time.at(1_700_000_001)) do
       status, _headers, body = @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
       assert_equal 200, status
       assert_equal ["Hello"], body.enum_for(:each).to_a
@@ -315,5 +295,22 @@ class HireFire::MiddlewareTest < Minitest::Test
       error = assert_raises(RuntimeError) { middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000")) }
       assert_equal "boom from the app", error.message
     end
+  end
+
+  private
+
+  def enable_web_sampling(dyno: "web.1")
+    ENV["DYNO"] = dyno if dyno
+    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+    HireFire::Dispatcher.any_instance.stubs(:start)
+  end
+
+  def single_threaded_env
+    Rack::MockRequest.env_for("/", "rack.multithread" => false)
+  end
+
+  def two_thread_env
+    puma = Struct.new(:options).new({max_threads: 2})
+    Rack::MockRequest.env_for("/", "rack.multithread" => true, "puma.config" => puma)
   end
 end

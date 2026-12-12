@@ -102,7 +102,7 @@ class HireFire::RequestsTest < Minitest::Test
 
   def test_a_fork_reset_works_while_another_thread_holds_the_lock
     holder = Thread.new { @requests.instance_variable_get(:@mutex).synchronize { sleep } }
-    sleep(0.01) until holder.status == "sleep"
+    wait_until { holder.status == "sleep" }
 
     @requests.reinit_after_fork
 

@@ -178,6 +178,46 @@ class HireFire::Macro::QCTest < Minitest::Test
     end
   end
 
+  def test_reinit_after_fork_drops_the_macro_adapter_without_disconnecting
+    with_a_database_of_its_own do
+      inherited = replacement = answer = cleared = nil
+      Thread.new do
+        HireFire::Macro::QC.job_queue_size
+        inherited = Thread.current[:hirefire_queue_classic_adapter]
+        HireFire::Macro::QC.reinit_after_fork
+        cleared = Thread.current[:hirefire_queue_classic_adapter]
+        answer = inherited.execute("SELECT 7 AS answer")["answer"].to_i
+        HireFire::Macro::QC.job_queue_size
+        replacement = Thread.current[:hirefire_queue_classic_adapter]
+      ensure
+        HireFire::Macro::QC.release
+        inherited&.disconnect
+      end.join
+
+      refute_nil inherited
+      assert_nil cleared
+      assert_equal 7, answer
+      refute_nil replacement
+      refute_same inherited, replacement
+    end
+  end
+
+  def test_plan_reinit_macros_after_fork_drops_the_queue_classic_adapter_without_disconnecting
+    adapter = mock("qc_adapter")
+    adapter.expects(:disconnect).never
+
+    cleared = :unread
+    Thread.new do
+      Thread.current[:hirefire_queue_classic_adapter] = adapter
+      HireFire::Plan.reinit_macros_after_fork(NULL_LOGGER)
+      cleared = Thread.current[:hirefire_queue_classic_adapter]
+    ensure
+      Thread.current[:hirefire_queue_classic_adapter] = nil
+    end.join
+
+    assert_nil cleared
+  end
+
   def test_job_queue_latency_with_scheduled_job
     QC::Queue.new("default").enqueue_at(1.minute.from_now.to_i, "BasicJob.perform")
     QC::Queue.new("mailer").enqueue_at(1.minute.ago.to_i, "BasicJob.perform")

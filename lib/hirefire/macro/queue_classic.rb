@@ -33,6 +33,10 @@ module HireFire
         extract_plan_options(strategy, options, PLAN_OPTION_SCHEMA)
       end
 
+      def reinit_after_fork
+        Thread.current[ADAPTER] = nil
+      end
+
       def release
         adapter = Thread.current[ADAPTER]
         return unless adapter

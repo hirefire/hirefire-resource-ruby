@@ -242,6 +242,21 @@ class HireFire::LogTest < Minitest::Test
     assert_equal %("café"), HireFire::Log.quote("caf\xC3\xA9".b)
   end
 
+  def test_one_line_escapes_line_breaks_and_unprintable_characters_without_quoting_or_redacting
+    assert_equal 'a b\tc\nd\re', HireFire::Log.one_line("a b\tc\nd\re")
+    assert_equal 'a\u2028b\x85c\u2029d\x7fe\xa0f', HireFire::Log.one_line("a\u{2028}b\u{85}c\u{2029}d\u{7f}e\u{a0}f")
+    assert_equal 'say "hi" https://user:secret@host/path?a=1',
+      HireFire::Log.one_line('say "hi" https://user:secret@host/path?a=1')
+    assert_equal "", HireFire::Log.one_line(nil)
+    assert_equal "jqs", HireFire::Log.one_line(:jqs)
+  end
+
+  def test_one_line_replaces_invalid_bytes_and_reads_binary_text_as_utf8
+    assert_equal "caf\u{FFFD}", HireFire::Log.one_line("caf\xE9")
+    assert_equal "café", HireFire::Log.one_line("caf\xC3\xA9".b)
+    assert_equal "café", HireFire::Log.one_line("café".encode(Encoding::ISO_8859_1))
+  end
+
   def test_safe_returns_logger_result_on_success
     logger = Object.new
     logger.define_singleton_method(:info) { |msg| "logged:#{msg}" }

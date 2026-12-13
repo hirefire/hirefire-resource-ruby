@@ -41,7 +41,11 @@ module HireFire
     def quote(value)
       return value.inspect unless value.is_a?(String)
 
-      JSON.generate(utf8(value)).gsub(UNPRINTABLE) { |char| escape(char) }
+      one_line(JSON.generate(utf8(value)))
+    end
+
+    def one_line(value)
+      utf8(value.to_s).gsub(UNPRINTABLE) { |char| escape(char) }
     end
 
     def verbose?
@@ -62,7 +66,7 @@ module HireFire
     private
 
     def clean(text)
-      hide(utf8(text)).gsub(UNPRINTABLE) { |char| escape(char) }
+      one_line(hide(utf8(text)))
     end
 
     def hide(text)

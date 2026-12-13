@@ -192,4 +192,39 @@ class HireFire::ProbeTest < Minitest::Test
 
     assert_includes io.string, 'sample adapter="side\x85kiq" strategy=jqs'
   end
+
+  def test_a_log_line_escapes_strategy_and_queue_names_that_would_break_the_line
+    logger, io = capture_logger
+    probe = HireFire::Probe.start
+    probe.record(
+      {
+        "adapter" => "sidekiq",
+        "strategy" => "jqs\n[HireFire] forged",
+        "queues" => ["def\rault", "mail\ners\u{85}\u{2028}"]
+      },
+      1
+    )
+
+    probe.log_to(logger)
+
+    lines = log_lines(io)
+    assert_equal 2, lines.size
+    assert_equal(
+      '[HireFire] sample adapter="sidekiq" strategy=jqs\n[HireFire] forged ' \
+      'queues=def\rault,mail\ners\x85\u2028 ms=1.0',
+      lines[1]
+    )
+  end
+
+  def test_a_log_line_handles_binary_and_invalid_utf8_queue_names
+    logger, io = capture_logger
+    probe = HireFire::Probe.start
+    probe.record({"adapter" => "sidekiq", "strategy" => "jqs", "queues" => ["caf\xC3\xA9".b, "bad\xFF", "日本語"]}, 1)
+
+    probe.log_to(logger)
+
+    lines = log_lines(io)
+    assert_equal 2, lines.size
+    assert_equal "[HireFire] sample adapter=\"sidekiq\" strategy=jqs queues=café,bad\uFFFD,日本語 ms=1.0", lines[1]
+  end
 end

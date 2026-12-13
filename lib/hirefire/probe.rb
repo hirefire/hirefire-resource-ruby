@@ -46,9 +46,10 @@ module HireFire
       Log.safe(logger, :info,
         "[HireFire] sample_job_queues wave_ms=#{payload["wave_ms"]} ops=#{payload["ops"].size}")
       payload["ops"].each do |op|
+        queues = Array(op["queues"]).map { |queue| Log.one_line(queue) }.join(",")
         Log.safe(logger, :info,
-          "[HireFire] sample adapter=#{Log.quote(op["adapter"])} strategy=#{op["strategy"]} " \
-          "queues=#{Array(op["queues"]).join(",")} ms=#{op["ms"]}")
+          "[HireFire] sample adapter=#{Log.quote(op["adapter"])} strategy=#{Log.one_line(op["strategy"])} " \
+          "queues=#{queues} ms=#{op["ms"]}")
       end
       nil
     end

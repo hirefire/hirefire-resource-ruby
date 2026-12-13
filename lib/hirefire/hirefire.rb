@@ -29,10 +29,8 @@ module HireFire
   end
 
   def after_fork_in_child
-    @handoffs = @handoff_watch = nil
-    if configuration.prefork_web_handoff? && !forked_for_a_job?
-      return unless configuration.token
-
+    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
+    if configuration.prefork_web_handoff? && !forked_for_a_job? && configuration.token && !Identity.one_off?
       configuration.dispatcher.start
     else
       configuration.dispatcher.abandon_inherited_state!
@@ -55,8 +53,12 @@ module HireFire
   end
 
   def after_daemon(restart)
-    @handoffs = @handoff_watch = nil
-    configuration.dispatcher.start if restart
+    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
+    if restart
+      configuration.dispatcher.start
+    elsif @configuration
+      @configuration.dispatcher.abandon_inherited_state!
+    end
   rescue => e
     Log.safe(configuration.logger, :error, "[HireFire] After-daemon restart failed: #{Log.format_error(e)}")
   end
@@ -73,7 +75,7 @@ module HireFire
     end
 
     def daemon(*args)
-      running = HireFire.configuration.dispatcher.running?
+      running = !!HireFire.instance_variable_get(:@configuration)&.dispatcher_running?
       ForkGuard.hold { super(*args) }.tap { HireFire.after_daemon(running) }
     end
   end
@@ -98,7 +100,9 @@ module HireFire
     thread = Thread.new do
       sleep(Dispatcher::Session::TICK) until handoffs_settled?
     rescue => e
-      HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
+      HANDOFF_LOCK.synchronize do
+        @handoffs = @handoff_watch = nil if @handoff_watch.equal?(Thread.current)
+      end
       Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{Log.format_error(e)}")
     end
     thread.name = "hirefire-handoff"
@@ -108,6 +112,8 @@ module HireFire
 
   def handoffs_settled?
     HANDOFF_LOCK.synchronize do
+      return true unless @handoff_watch.equal?(Thread.current)
+
       if @handoffs && !configuration.dispatcher.running?
         return false if @handoffs.keep_if { |child| process_alive?(child) }.any?
 

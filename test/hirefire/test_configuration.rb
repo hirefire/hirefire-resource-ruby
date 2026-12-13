@@ -418,6 +418,8 @@ class HireFire::ConfigurationTest < Minitest::Test
 
   def test_stop_dispatcher_stops_memoized_dispatcher
     configuration = HireFire::Configuration.new
+    refute configuration.dispatcher_running?
+    assert_nil configuration.instance_variable_get(:@dispatcher)
     dispatcher = configuration.dispatcher
     dispatcher.expects(:stop).once
     configuration.stop_dispatcher

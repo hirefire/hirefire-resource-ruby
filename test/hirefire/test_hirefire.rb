@@ -206,11 +206,23 @@ class HireFireTest < Minitest::Test
     HireFire.after_fork_in_child
   end
 
-  def test_after_fork_in_child_web_without_token_does_not_start_or_abandon
+  def test_after_fork_in_child_web_without_token_abandons_inherited_state
     ENV["DYNO"] = "web.1"
     assert HireFire.configuration.prefork_web_handoff?
     HireFire::Dispatcher.any_instance.expects(:start).never
-    HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).never
+    HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).once
+
+    HireFire.after_fork_in_child
+  end
+
+  def test_after_fork_in_child_one_off_dyno_abandons_inherited_state
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "run.1"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    assert HireFire.configuration.prefork_web_handoff?
+    assert HireFire::Identity.one_off?
+    HireFire::Dispatcher.any_instance.expects(:start).never
+    HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).once
 
     HireFire.after_fork_in_child
   end
@@ -250,6 +262,24 @@ class HireFireTest < Minitest::Test
     HireFire.after_daemon(true)
 
     assert_includes log.string, "[HireFire] After-daemon restart failed: RuntimeError: spawn failed"
+  end
+
+  def test_daemon_hook_avoids_eager_configuration_and_abandons_state_when_configured
+    target = Object.new
+    target.define_singleton_method(:daemon) { |*_args| 0 }
+    target.singleton_class.prepend(HireFire.const_get(:ForkHook))
+
+    HireFire::Configuration.expects(:new).never
+    HireFire::Dispatcher.expects(:new).never
+    assert_equal 0, target.daemon(true, true)
+    assert_nil HireFire.instance_variable_get(:@configuration)
+
+    HireFire::Configuration.unstub(:new)
+    HireFire::Dispatcher.unstub(:new)
+    HireFire.configuration.buffer.sample("worker", "jqs", 5)
+    HireFire::Dispatcher.any_instance.expects(:start).never
+    assert_equal 0, target.daemon(true, true)
+    assert_empty HireFire.configuration.buffer.flush
   end
 
   def test_a_failure_while_a_parent_waits_for_its_children_is_logged_and_a_later_fork_is_watched_again
@@ -329,6 +359,46 @@ class HireFireTest < Minitest::Test
       assert_equal 1, Thread.list.count { |thread| thread.name == "hirefire-handoff" }
       HireFire.reset
       wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
+  def test_reset_fences_an_earlier_handoff_watch_from_interfering_with_a_later_one
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    Process.stubs(:kill).raises(Errno::EPERM)
+    HireFire::Dispatcher.any_instance.expects(:start).never
+    entered = Queue.new
+    release = Queue.new
+    first = true
+    HireFire.define_singleton_method(:sleep) do |seconds|
+      if first
+        first = false
+        entered << true
+        release.pop
+      else
+        Kernel.sleep(seconds)
+      end
+    end
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+      old_watch = HireFire.instance_variable_get(:@handoff_watch)
+      Timeout.timeout(5) { entered.pop }
+
+      HireFire.reset
+      HireFire.after_fork_in_parent(4_000_001)
+      new_watch = HireFire.instance_variable_get(:@handoff_watch)
+      refute_same old_watch, new_watch
+
+      release << true
+      assert old_watch.join(5), "stale handoff watch did not exit"
+      assert_same new_watch, HireFire.instance_variable_get(:@handoff_watch)
+      assert_equal [4_000_001], HireFire.instance_variable_get(:@handoffs)
+    ensure
+      release << true
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+      HireFire.singleton_class.send(:remove_method, :sleep) if HireFire.singleton_class.method_defined?(:sleep, false)
     end
   end
 

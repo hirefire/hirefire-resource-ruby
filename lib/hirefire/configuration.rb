@@ -82,6 +82,10 @@ module HireFire
       @dispatcher&.stop(flush: flush)
     end
 
+    def dispatcher_running?
+      !!@dispatcher&.running?
+    end
+
     def http_name
       soft_identity
     end

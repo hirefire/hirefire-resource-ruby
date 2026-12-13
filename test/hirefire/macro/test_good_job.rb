@@ -620,6 +620,22 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
         assert_equal 1, flushed.dig("worker", "wrk")&.values&.last
       end
     end
+
+    def test_paused_cache_does_not_leak_nil_when_a_round_ends_concurrently
+      with_pauses do
+        BasicJob.perform_later
+        ::GoodJob::Setting.pause(queue: "default")
+        HireFire::Macro::GoodJob.before_sample_job_queues
+        racer = Object.new
+        racer.define_singleton_method(:nil?) do
+          HireFire::Macro::GoodJob.after_sample_job_queues
+          false
+        end
+        HireFire::Macro::GoodJob.instance_variable_set(:@round_paused, racer)
+
+        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size
+      end
+    end
   end
 
   private

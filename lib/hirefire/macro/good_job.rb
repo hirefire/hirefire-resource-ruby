@@ -92,7 +92,8 @@ module HireFire
         return false unless pauses_supported? && ::GoodJob.configuration.enable_pauses
         return any_paused? unless @round
 
-        @round_paused.nil? ? (@round_paused = any_paused?) : @round_paused
+        cached = @round_paused
+        cached.nil? ? (@round_paused = any_paused?) : cached
       end
 
       def pauses_supported?

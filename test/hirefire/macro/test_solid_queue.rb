@@ -124,6 +124,25 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:"mailX*")
   end
 
+  def test_bare_wildcard_skips_substr_and_claimed_join
+    Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
+    BasicJob.set(queue: :mailer).perform_later
+    pause_queue(:mailer)
+    insert_claimed_job(BasicJob, queue: :reports)
+
+    statements = capture_sql do
+      assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:*)
+      assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size(:default, :*)
+      assert_in_delta 60, HireFire::Macro::SolidQueue.job_queue_latency(:*), LATENCY_DELTA
+    end
+    assert_empty statements.grep(/SUBSTR/i)
+
+    working_sql = capture_sql do
+      assert_equal 1, HireFire::Macro::SolidQueue.job_queue_working(:*)
+    end
+    assert_empty working_sql.grep(/SUBSTR|JOIN/i)
+  end
+
   def test_a_fork_reset_ends_the_round_the_child_inherited
     BasicJob.perform_later
     BasicJob.set(queue: :mailer).perform_later

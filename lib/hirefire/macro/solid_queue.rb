@@ -72,7 +72,7 @@ module HireFire
       end
 
       def matching(relation, column, queues)
-        return relation if queues.empty?
+        return relation if queues.empty? || queues.include?("*")
 
         names, prefixes = queues.partition { |queue| !queue.end_with?("*") }
         conditions = prefixes.map do |queue|
@@ -117,7 +117,7 @@ module HireFire
       end
 
       def claimed_size(queues)
-        return ::SolidQueue::ClaimedExecution.count if queues.empty?
+        return ::SolidQueue::ClaimedExecution.count if queues.empty? || queues.include?("*")
 
         matching(::SolidQueue::ClaimedExecution.joins(:job), ::SolidQueue::Job.arel_table[:queue_name], queues).count
       end

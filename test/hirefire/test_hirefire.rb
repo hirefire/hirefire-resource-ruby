@@ -581,6 +581,31 @@ class HireFireTest < Minitest::Test
     refute called, "job-only parent must not stop_dispatcher on fork"
   end
 
+  def test_after_fork_in_parent_is_noop_for_one_off_dyno
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "run.1"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    assert HireFire.configuration.prefork_web_handoff?
+    assert HireFire::Identity.one_off?
+    Process.stubs(:kill).raises(Errno::EPERM)
+
+    called = false
+    HireFire.configuration.define_singleton_method(:stop_dispatcher) do |**_|
+      called = true
+    end
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+
+      refute called, "one-off parent must not stop_dispatcher on fork"
+      assert_nil HireFire.instance_variable_get(:@handoff_watch)
+      assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+    ensure
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
   def test_after_fork_in_parent_logs_stop_failure
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"

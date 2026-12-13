@@ -43,7 +43,7 @@ module HireFire
   end
 
   def after_fork_in_parent(child)
-    return unless configuration.prefork_web_handoff? && configuration.token
+    return unless configuration.prefork_web_handoff? && configuration.token && !Identity.one_off?
     return if forked_for_a_job?
 
     HANDOFF_LOCK.synchronize do

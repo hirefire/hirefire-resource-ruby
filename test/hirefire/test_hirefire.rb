@@ -402,6 +402,54 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_reset_fences_handoff_watch_before_stopping_dispatcher_so_it_cannot_leak_a_started_dispatcher
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "false"})
+
+    Process.stubs(:kill).raises(Errno::EPERM)
+    entered = Queue.new
+    release = Queue.new
+    first = true
+    HireFire.define_singleton_method(:sleep) do |seconds|
+      if first
+        first = false
+        entered << true
+        release.pop
+      else
+        Kernel.sleep(seconds)
+      end
+    end
+
+    with_tick(0.01) do
+      old_config = HireFire.configuration
+      HireFire.after_fork_in_parent(4_000_000)
+      watch = HireFire.instance_variable_get(:@handoff_watch)
+      Timeout.timeout(5) { entered.pop }
+
+      Process.stubs(:kill).raises(Errno::ESRCH)
+      old_config.define_singleton_method(:stop_dispatcher) do |flush: true|
+        super(flush: flush)
+        release << true
+        watch.join(5)
+      end
+
+      HireFire.reset
+
+      assert watch.join(5), "handoff watch did not exit"
+      refute old_config.dispatcher.running?,
+        "reset allowed handoff watch to start a leaked dispatcher on the old configuration"
+    ensure
+      release << true
+      old_config&.dispatcher&.stop(flush: false)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+      HireFire.singleton_class.send(:remove_method, :sleep) if HireFire.singleton_class.method_defined?(:sleep, false)
+    end
+  end
+
   def test_a_child_forked_while_its_parent_is_stopping_can_start_its_own_dispatcher
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     ENV["HIREFIRE_TOKEN"] = "test-token-value"

@@ -18,10 +18,13 @@ module HireFire
   end
 
   def reset
-    @configuration&.stop_dispatcher
-    Plan.release_macros(@configuration&.logger)
-    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
-    @configuration = nil
+    current = HANDOFF_LOCK.synchronize do
+      @handoffs = @handoff_watch = nil
+      CONFIGURATION_LOCK.synchronize { @configuration.tap { @configuration = nil } }
+    end
+    current&.stop_dispatcher
+    Plan.release_macros(current&.logger)
+    nil
   end
 
   def install_fork_hooks!

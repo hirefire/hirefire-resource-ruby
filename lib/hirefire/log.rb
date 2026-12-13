@@ -39,7 +39,7 @@ module HireFire
     end
 
     def quote(value)
-      return value.inspect unless value.is_a?(String)
+      return one_line(value.inspect) unless value.is_a?(String)
 
       one_line(JSON.generate(utf8(value)))
     end

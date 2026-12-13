@@ -237,6 +237,14 @@ class HireFire::LogTest < Minitest::Test
     assert_equal ":worker", HireFire::Log.quote(:worker)
   end
 
+  def test_quote_escapes_line_breaks_and_unprintable_characters_in_non_string_values
+    custom = Object.new
+    custom.define_singleton_method(:inspect) { "custom\n[HireFire] forged\r\u{85}\u{2028}" }
+
+    assert_equal 'custom\n[HireFire] forged\r\x85\u2028', HireFire::Log.quote(custom)
+    assert_equal ':"a\u2028b"', HireFire::Log.quote(:"a\u2028b")
+  end
+
   def test_quote_replaces_invalid_bytes_and_reads_binary_text_as_utf8
     assert_equal %("caf\u{FFFD}"), HireFire::Log.quote("caf\xE9")
     assert_equal %("café"), HireFire::Log.quote("caf\xC3\xA9".b)

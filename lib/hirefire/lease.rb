@@ -144,7 +144,10 @@ module HireFire
     def read_grant_body(body)
       return empty_grant_body if body.empty?
 
-      payload = JSON.parse(body)
+      utf8 = body.b.force_encoding(Encoding::UTF_8)
+      return ignore_plan("was not valid JSON") unless utf8.valid_encoding?
+
+      payload = JSON.parse(utf8)
       return ignore_plan("was not a JSON object") unless payload.is_a?(Hash)
 
       trace = payload["trace"] == true

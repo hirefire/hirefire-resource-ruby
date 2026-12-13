@@ -332,6 +332,45 @@ class HireFire::LeaseTest < Minitest::Test
     end
   end
 
+  def test_invalid_utf8_grant_bodies_are_ignored_and_valid_multibyte_utf8_is_parsed
+    [
+      %({"job_queues":[{"name":"bad\xFF","strategy":"jql"}]}).b,
+      %({"trace":true,"job_queues":[{"name":"worker","strategy":"jql","options":{"k":"bad\xFF"}}]}).b,
+      %({"job_queues":[{"name":"bad\xE9","strategy":"jql"}]})
+    ].each do |body|
+      @lease = nil
+      @log = capture_logs
+      stub_lease_response(granted: true, body: body)
+      lease.request_if_due(hold: ->(_) { true })
+
+      assert lease.granted?
+      assert_equal false, lease.trace?
+      assert_empty lease.job_queues
+      assert_includes @log.string, "[HireFire] Lease grant body was not valid JSON. Plan ignored."
+    end
+
+    @lease = nil
+    @log = capture_logs
+    multibyte = {version: 1, job_queues: [{"name" => "café", "strategy" => "jql", "options" => {"label" => "日本語"}}]}.to_json
+    stub_lease_response(granted: true, body: multibyte.b)
+    lease.request_if_due(hold: ->(_) { true })
+
+    assert lease.granted?
+    assert_equal [{"name" => "café", "strategy" => "jql", "options" => {"label" => "日本語"}}], lease.job_queues
+    assert_equal Encoding::UTF_8, lease.job_queues.first["name"].encoding
+    assert_empty @log.string
+
+    @lease = nil
+    @log = capture_logs
+    utf8_response = HireFire::Client::Response.new(200, {"HireFire-Lease-Granted" => "true"}, multibyte.dup.freeze)
+    lease.instance_variable_get(:@client).stubs(:request_lease).returns(utf8_response)
+    lease.request_if_due(hold: ->(_) { true })
+
+    assert lease.granted?
+    assert_equal [{"name" => "café", "strategy" => "jql", "options" => {"label" => "日本語"}}], lease.job_queues
+    assert_empty @log.string
+  end
+
   def test_oversized_and_exact_limit_grant_bodies
     oversized = "x" * (HireFire::Client::MAX_BODY_BYTES + 1)
     stub_lease_response(granted: true, freq: 30, body: oversized)

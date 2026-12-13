@@ -52,6 +52,18 @@ class HireFire::ProbeTest < Minitest::Test
     assert_equal 1.0, op["ms"]
   end
 
+  def test_record_normalizes_empty_adapter_to_nil
+    logger, io = capture_logger
+    probe = HireFire::Probe.start
+    probe.record({"adapter" => "", "strategy" => "jql", "queues" => [], "options" => {}}, 1.5)
+
+    op = probe.finish["ops"].first
+    assert_nil op["adapter"]
+
+    probe.log_to(logger)
+    assert_equal "[HireFire] sample adapter=nil strategy=jql queues= ms=1.5", log_lines(io)[1]
+  end
+
   def test_record_nil_strategy_is_empty_string
     probe = HireFire::Probe.start
     probe.record({"adapter" => "a", "strategy" => nil}, 0.5)

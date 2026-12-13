@@ -342,6 +342,7 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     parsed = JSON.parse(bodies.last)
     assert parsed.first.key?("sample_trace")
     assert_equal 2, parsed.first["sample_trace"]["ops"].size
+    assert_equal [nil, nil], parsed.first["sample_trace"]["ops"].map { |op| op["adapter"] }
     parsed.drop(1).each { |entry| refute entry.key?("sample_trace") }
 
     send_with_pad = lambda do |pad|

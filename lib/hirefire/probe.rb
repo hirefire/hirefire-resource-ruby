@@ -22,10 +22,11 @@ module HireFire
     def record(entry, ms)
       @payload = nil
       entry = {} unless entry.is_a?(Hash)
+      adapter = entry["adapter"]
       queues = entry["queues"]
       options = entry["options"]
       @ops << {
-        "adapter" => entry["adapter"],
+        "adapter" => (adapter == "") ? nil : adapter,
         "strategy" => entry["strategy"].to_s,
         "queues" => queues.is_a?(Array) ? queues : [],
         "options" => options.is_a?(Hash) ? options : {},

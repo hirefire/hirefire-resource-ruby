@@ -242,8 +242,15 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_a_fork_reset_works_while_another_thread_holds_the_connection_lock
-    holder = Thread.new { HireFire::Macro::Bunny.instance_variable_get(:@connection_mutex).synchronize { sleep } }
-    wait_until { holder.status == "sleep" }
+    locked = Queue.new
+    release = Queue.new
+    holder = Thread.new do
+      HireFire::Macro::Bunny.instance_variable_get(:@connection_mutex).synchronize do
+        locked << true
+        release.pop
+      end
+    end
+    Timeout.timeout(5) { locked.pop }
 
     HireFire::Macro::Bunny.reinit_after_fork
 
@@ -252,7 +259,8 @@ class HireFire::Macro::BunnyTest < Minitest::Test
       Timeout.timeout(5) { assert_size 1, queue.name, amqp_url: AMQP_URL, reuse_connection: true }
     end
   ensure
-    holder&.kill
+    release << true
+    holder&.join(1)
     HireFire::Macro::Bunny.release
   end
 
@@ -807,26 +815,30 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   def start_amqp_blackhole
     server = TCPServer.new("127.0.0.1", 0)
     port = server.addr[1]
-    stop = false
+    clients = []
+    lock = Mutex.new
     thread = Thread.new do
-      until stop
-        begin
-          client = server.accept
-          Thread.new { sleep 30 } unless client.nil?
-        rescue
-          break
-        end
+      loop do
+        client = server.accept
+        lock.synchronize { clients << client }
       end
+    rescue IOError, SystemCallError
+      nil
     end
     url = "amqp://guest:guest@127.0.0.1:#{port}"
     stopper = lambda do
-      stop = true
       begin
         server.close
-      rescue
+      rescue IOError, SystemCallError
         nil
       end
       thread.kill
+      thread.join(1)
+      lock.synchronize { clients.shift(clients.size) }.each do |client|
+        client.close
+      rescue IOError, SystemCallError
+        nil
+      end
     end
     [url, stopper]
   end

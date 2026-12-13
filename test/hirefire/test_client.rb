@@ -334,6 +334,35 @@ class HireFire::ClientTest < Minitest::Test
       HireFire::Client.new(config).submit_samples("[]")
       assert_empty log.string, url
     end
+
+    userinfo_config = HireFire::Configuration.new
+    userinfo_log = capture_logs(userinfo_config)
+    ENV["HIREFIRE_DATA_URL"] = "http://user:secret-pass@collector.example.com:8080/prefix"
+    stub_request(:post, "http://collector.example.com:8080/prefix/metrics/ingest").to_return(status: 200)
+    HireFire::Client.new(userinfo_config).submit_samples("[]")
+    assert_includes userinfo_log.string,
+      "HIREFIRE_DATA_URL uses http, so the HireFire token is sent to collector.example.com in clear text. Use an https URL."
+    refute_includes userinfo_log.string, "user"
+    refute_includes userinfo_log.string, "secret-pass"
+    refute_includes userinfo_log.string, "test-token-value"
+  end
+
+  def test_token_never_leaks_into_request_errors
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_timeout
+    refute_includes assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }.message, "test-token-value"
+
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_raise(Errno::ECONNREFUSED)
+    refute_includes assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }.message, "test-token-value"
+
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 500, body: "server error")
+    refute_includes assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }.message, "test-token-value"
+
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"Content-Length" => (HireFire::Client::MAX_BODY_BYTES + 1).to_s}, body: "short")
+    refute_includes assert_raises(HireFire::Errors::RequestError) { client.request_lease("abc123") }.message, "test-token-value"
+
+    ENV["HIREFIRE_DATA_URL"] = "ftp://collector.example.com"
+    refute_includes assert_raises(HireFire::Errors::RequestError) { HireFire::Client.new(HireFire.configuration).submit_samples("[]") }.message, "test-token-value"
   end
 
   def test_invalid_data_url_fails_with_reason

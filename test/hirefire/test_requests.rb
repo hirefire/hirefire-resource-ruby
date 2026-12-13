@@ -101,8 +101,15 @@ class HireFire::RequestsTest < Minitest::Test
   end
 
   def test_a_fork_reset_works_while_another_thread_holds_the_lock
-    holder = Thread.new { @requests.instance_variable_get(:@mutex).synchronize { sleep } }
-    wait_until { holder.status == "sleep" }
+    locked = Queue.new
+    release = Queue.new
+    holder = Thread.new do
+      @requests.instance_variable_get(:@mutex).synchronize do
+        locked << true
+        release.pop
+      end
+    end
+    Timeout.timeout(5) { locked.pop }
 
     @requests.reinit_after_fork
 
@@ -111,6 +118,7 @@ class HireFire::RequestsTest < Minitest::Test
       assert_equal 1000, @requests.open_until
     end
   ensure
-    holder&.kill
+    release << true
+    holder&.join(1)
   end
 end

@@ -417,9 +417,9 @@ class HireFireTest < Minitest::Test
     end
     HireFire.configuration.buffer.sample("worker", "jqs", 1)
     HireFire.boot
-    in_request.pop
+    Timeout.timeout(5) { in_request.pop }
     stopper = Thread.new { HireFire.configuration.stop_dispatcher }
-    sleep(0.1)
+    wait_until { HireFire.configuration.dispatcher.instance_variable_get(:@stopping) }
 
     read_io, write_io = IO.pipe
     pid = Process.fork do
@@ -429,12 +429,17 @@ class HireFireTest < Minitest::Test
       exit!(0)
     end
     write_io.close
-    answer = read_io.read
+    answer = Timeout.timeout(5) { read_io.read }
     Process.wait(pid)
-    5.times { release << true }
-    stopper.join
+    pid = nil
 
     assert_equal "started", answer
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
+    5.times { release << true } if release
+    stopper&.join(5)
   end
 
   def test_a_web_child_forked_while_its_parent_is_stopping_can_start_its_own_dispatcher
@@ -450,25 +455,35 @@ class HireFireTest < Minitest::Test
       release.pop
       {status: 200}
     end
-    HireFire.boot
-    in_request.pop
-    stopper = Thread.new { HireFire.configuration.stop_dispatcher }
-    sleep(0.1)
 
-    read_io, write_io = IO.pipe
-    pid = Process.fork do
-      read_io.close
-      write_io.write(HireFire.configuration.dispatcher.running? ? "started" : "refused")
+    with_tick(0.01) do
+      HireFire.boot
+      Timeout.timeout(5) { in_request.pop }
+      stopper = Thread.new { HireFire.configuration.stop_dispatcher }
+      wait_until { HireFire.configuration.dispatcher.instance_variable_get(:@stopping) }
+
+      read_io, write_io = IO.pipe
+      pid = Process.fork do
+        read_io.close
+        write_io.write(HireFire.configuration.dispatcher.running? ? "started" : "refused")
+        write_io.close
+        exit!(0)
+      end
       write_io.close
-      exit!(0)
-    end
-    write_io.close
-    answer = read_io.read
-    Process.wait(pid)
-    5.times { release << true }
-    stopper.join
+      answer = Timeout.timeout(5) { read_io.read }
+      Process.wait(pid)
+      pid = nil
 
-    assert_equal "started", answer
+      assert_equal "started", answer
+    ensure
+      read_io&.close unless read_io&.closed?
+      write_io&.close unless write_io&.closed?
+      reap_child(pid)
+      5.times { release << true }
+      stopper&.join(5)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
   end
 
   def test_a_forked_child_does_not_keep_waiting_for_the_children_its_parent_waited_for
@@ -495,11 +510,14 @@ class HireFireTest < Minitest::Test
       flush_args << flush
     end
 
-    HireFire.after_fork_in_parent(Process.pid)
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(Process.pid)
 
-    assert_equal [false], flush_args
-  ensure
-    HireFire.instance_variable_set(:@configuration, nil)
+      assert_equal [false], flush_args
+    ensure
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
   end
 
   def test_after_fork_in_parent_is_noop_for_job_only_process
@@ -555,36 +573,42 @@ class HireFireTest < Minitest::Test
     stub_request(:post, "https://data.hirefire.io/metrics/lease")
       .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "false"})
 
-    HireFire.boot
-    assert HireFire.configuration.dispatcher.running?
+    with_tick(0.01) do
+      HireFire.boot
+      assert HireFire.configuration.dispatcher.running?
 
-    read_io, write_io = IO.pipe
-    hold, release = IO.pipe
-    pid = Process.fork do
-      read_io.close
-      release.close
-      begin
-        running = HireFire.configuration.dispatcher.running?
-        write_io.write(running ? "running" : "stopped")
-        write_io.close
-        hold.read
-      ensure
-        write_io.close unless write_io.closed?
-        hold.close unless hold.closed?
-        exit!(0)
+      read_io, write_io = IO.pipe
+      hold, release = IO.pipe
+      pid = Process.fork do
+        read_io.close
+        release.close
+        begin
+          running = HireFire.configuration.dispatcher.running?
+          write_io.write(running ? "running" : "stopped")
+          write_io.close
+          hold.read
+        ensure
+          write_io.close unless write_io.closed?
+          hold.close unless hold.closed?
+          exit!(0)
+        end
       end
-    end
-    write_io.close
-    hold.close
-    status = Timeout.timeout(5) { read_io.read }
+      write_io.close
+      hold.close
+      status = Timeout.timeout(5) { read_io.read }
 
-    assert_equal "running", status
-    refute HireFire.configuration.dispatcher.running?,
-      "prefork parent must stop after fork so it does not claim empty web liveness"
-  ensure
-    read_io&.close unless read_io&.closed?
-    release&.close unless release&.closed?
-    Process.wait(pid) if pid
+      assert_equal "running", status
+      refute HireFire.configuration.dispatcher.running?,
+        "prefork parent must stop after fork so it does not claim empty web liveness"
+    ensure
+      read_io&.close unless read_io&.closed?
+      write_io&.close unless write_io&.closed?
+      hold&.close unless hold&.closed?
+      release&.close unless release&.closed?
+      reap_child(pid)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
   end
 
   def test_real_fork_keeps_job_only_parent_running
@@ -616,12 +640,17 @@ class HireFireTest < Minitest::Test
       end
     end
     write_io.close
-    status = read_io.read
+    status = Timeout.timeout(5) { read_io.read }
     Process.wait(pid)
+    pid = nil
 
     assert_equal "stopped,empty", status
     assert HireFire.configuration.dispatcher.running?,
       "fork-per-job parent must keep reporting after Process._fork"
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
   end
 
   def test_at_exit_stops_the_dispatcher
@@ -661,8 +690,13 @@ class HireFireTest < Minitest::Test
     write_io.close
     status = Timeout.timeout(5) { read_io.read }
     Process.wait(pid)
+    pid = nil
 
     assert_equal "stopped_from_running", status
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
   end
 
   def test_a_fork_that_resque_makes_for_a_job_is_no_handover
@@ -693,12 +727,17 @@ class HireFireTest < Minitest::Test
     boot_web_process
     session = HireFire.configuration.dispatcher.instance_variable_get(:@session)
 
-    status = in_a_job_fork(file: "lib/resque/pool.rb") do
-      HireFire.configuration.dispatcher.running? ? "running" : "stopped"
-    end
+    with_tick(0.01) do
+      status = in_a_job_fork(file: "lib/resque/pool.rb") do
+        HireFire.configuration.dispatcher.running? ? "running" : "stopped"
+      end
 
-    assert_equal "running", status
-    refute_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
+      assert_equal "running", status
+      refute_same session, HireFire.configuration.dispatcher.instance_variable_get(:@session)
+    ensure
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
   end
 
   def test_a_web_process_that_forks_a_helper_reports_again_once_the_helper_is_gone
@@ -708,8 +747,13 @@ class HireFireTest < Minitest::Test
     with_tick(0.01) do
       pid = Process.fork { exit!(0) }
       Process.wait(pid)
+      pid = nil
 
       wait_until { HireFire.configuration.dispatcher.running? }
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    ensure
+      reap_child(pid)
+      HireFire.reset
       wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
     end
   end
@@ -733,7 +777,14 @@ class HireFireTest < Minitest::Test
 
       release.close
       pids.each { |pid| Process.wait(pid) }
+      pids = []
       wait_until { HireFire.configuration.dispatcher.running? }
+    ensure
+      hold&.close unless hold&.closed?
+      release&.close unless release&.closed?
+      Array(pids).each { |pid| reap_child(pid) }
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
     end
   end
 
@@ -742,7 +793,11 @@ class HireFireTest < Minitest::Test
     boot_web_process
 
     with_tick(0.01) do
-      HireFire.expects(:sleep).with(0.01).at_least_once
+      sleeps = Queue.new
+      HireFire.define_singleton_method(:sleep) do |seconds|
+        sleeps << seconds
+        Kernel.sleep(seconds)
+      end
       hold, release = IO.pipe
       pid = Process.fork do
         release.close
@@ -750,11 +805,19 @@ class HireFireTest < Minitest::Test
         exit!(0)
       end
       hold.close
-      sleep(0.05)
 
+      assert_equal 0.01, Timeout.timeout(5) { sleeps.pop }
       release.close
       Process.wait(pid)
+      pid = nil
       wait_until { HireFire.configuration.dispatcher.running? }
+    ensure
+      hold&.close unless hold&.closed?
+      release&.close unless release&.closed?
+      reap_child(pid)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+      HireFire.singleton_class.send(:remove_method, :sleep) if HireFire.singleton_class.method_defined?(:sleep, false)
     end
   end
 
@@ -771,12 +834,17 @@ class HireFireTest < Minitest::Test
       exit!(0)
     end
     write_io.close
-    child = read_io.read
+    child = Timeout.timeout(5) { read_io.read }
     Process.wait(pid)
+    pid = nil
 
     assert_equal "stopped", child
     assert HireFire.configuration.dispatcher.running?
     assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
   end
 
   def test_a_reset_after_a_handover_is_not_undone_when_the_child_is_gone
@@ -789,9 +857,14 @@ class HireFireTest < Minitest::Test
       pid = Process.fork { exit!(0) }
       HireFire.reset
       Process.wait(pid)
+      pid = nil
 
       wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
       refute HireFire.configuration.dispatcher.running?
+    ensure
+      reap_child(pid)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
     end
   end
 
@@ -814,8 +887,11 @@ class HireFireTest < Minitest::Test
       HireFire.configuration.dispatcher.start
       wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
     ensure
-      release&.close
-      Process.wait(pid) if pid
+      hold&.close unless hold&.closed?
+      release&.close unless release&.closed?
+      reap_child(pid)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
     end
   end
 
@@ -861,12 +937,29 @@ class HireFireTest < Minitest::Test
       end
       pid = HireFireTestForker.call(-> { fork_below(depth, &child) })
       write_io.close
-      status = read_io.read
+      status = Timeout.timeout(5) { read_io.read }
       Process.wait(pid)
+      pid = nil
       status
     ensure
+      read_io&.close unless read_io&.closed?
+      write_io&.close unless write_io&.closed?
+      reap_child(pid)
       Object.send(:remove_const, :HireFireTestForker) if defined?(HireFireTestForker)
     end
+  end
+
+  def reap_child(pid)
+    return unless pid
+
+    begin
+      Process.kill("KILL", pid)
+    rescue Errno::ESRCH
+      nil
+    end
+    Process.wait(pid)
+  rescue Errno::ECHILD
+    nil
   end
 
   def fork_below(depth, &child)

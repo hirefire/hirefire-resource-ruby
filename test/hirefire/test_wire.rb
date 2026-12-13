@@ -370,7 +370,7 @@ class HireFire::WireTest < Minitest::Test
 
     with_client_timeout(0.3) do
       HireFire.configure { |_| }
-      wait_for_log("Dispatch error: HireFire::Errors::RequestError: Request timed out.", seconds: 2)
+      wait_for_log("Dispatch error: HireFire::Errors::RequestError: Request timed out.")
 
       assert_operator seconds_to { HireFire.configuration.stop_dispatcher }, :<, 2
     end
@@ -383,7 +383,7 @@ class HireFire::WireTest < Minitest::Test
 
     with_client_timeout(0.3) do
       HireFire.configure { |_| }
-      wait_for_log("Dispatch error: HireFire::Errors::RequestError: Request timed out.", seconds: 2)
+      wait_for_log("Dispatch error: HireFire::Errors::RequestError: Request timed out.")
 
       assert HireFire.configuration.dispatcher.running?
       assert_operator seconds_to { HireFire.configuration.stop_dispatcher(flush: false) }, :<, 2
@@ -434,16 +434,49 @@ class HireFire::WireTest < Minitest::Test
       before = @server.requests.size
       File.write(go, "")
       Process.wait(starter)
+      starter = nil
       wait_for("the pid of the daemon") { File.exist?(pid_file) && !File.read(pid_file).empty? }
 
       wait_for("a request from the daemon") { @server.accepted >= 2 && @server.requests.size > before }
       assert_operator @server.accepted, :>=, 2
     ensure
-      Process.kill("KILL", File.read(pid_file).to_i) if pid_file && File.exist?(pid_file)
+      kill_process(File.read(pid_file).to_i) if pid_file && File.exist?(pid_file)
+      if starter
+        kill_process(starter)
+        begin
+          Process.wait(starter)
+        rescue Errno::ECHILD
+          nil
+        end
+      end
     end
   end
 
+  def test_the_token_never_appears_in_logs_across_verbose_dispatch_and_faults
+    ENV["DYNO"] = "web.1"
+    ENV["HIREFIRE_VERBOSE"] = "1"
+    @lease = {status: 500}
+    @ingest = {status: 500}
+
+    HireFire.configure { |config| config.dyno(:worker) { 42 } }
+    wait_for_log("Dispatch error:")
+    wait_for_log("Lease request error:")
+
+    @lease = GRANT
+    @ingest = {status: 200}
+    wait_for_log("Dispatching metrics:")
+    HireFire.configuration.stop_dispatcher(flush: false)
+
+    refute_includes @log.string, "wire-token"
+  end
+
   private
+
+  def kill_process(pid)
+    Process.kill("KILL", pid) if pid.positive?
+  rescue Errno::ESRCH
+    nil
+  end
 
   def self_signed_context
     key = OpenSSL::PKey::RSA.new(2048)

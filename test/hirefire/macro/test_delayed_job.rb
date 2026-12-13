@@ -49,8 +49,21 @@ class HireFire::Macro::Delayed::JobTest < Minitest::Test
 
     now = Time.at(Time.now.to_i)
     record.update!(run_at: now)
-    Time.stubs(:now).returns(now, now, now - 10)
+    observed_oldest = nil
+    original = HireFire::Macro::Delayed::Job.method(:oldest_run_at)
+    HireFire::Macro::Delayed::Job.define_singleton_method(:oldest_run_at) do |query|
+      observed_oldest = original.call(query)
+      Timecop.freeze(now - 10)
+      observed_oldest
+    end
+
+    Timecop.freeze(now)
     assert_equal 0.0, HireFire::Macro::Delayed::Job.job_queue_latency(:default)
+    refute_nil observed_oldest
+    assert_in_delta now.to_f, observed_oldest.to_f, 0.001
+  ensure
+    Timecop.return
+    HireFire::Macro::Delayed::Job.singleton_class.send(:remove_method, :oldest_run_at) if HireFire::Macro::Delayed::Job.singleton_class.method_defined?(:oldest_run_at, false)
   end
 
   def test_job_queue_latency_with_jobs

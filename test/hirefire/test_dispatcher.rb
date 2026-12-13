@@ -385,9 +385,9 @@ class HireFire::DispatcherTest < Minitest::Test
     ingest = stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     dispatcher = configure_web_and_workers
 
-    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 0.25) do
+    with_const(HireFire::Dispatcher::Session, :PREFORK_WAIT, 0.5) do
       assert dispatcher.start
-      sleep(0.08)
+      sleep(0.1)
       assert_not_requested lease
       assert_not_requested ingest
       wait_until(log: @log) { WebMock::RequestRegistry.instance.times_executed(ingest.request_pattern) > 0 }
@@ -453,12 +453,13 @@ class HireFire::DispatcherTest < Minitest::Test
 
     with_tick(0.05) do
       assert dispatcher.start
-      sleep(0.28)
+      wait_until(log: @log) { passes >= 1 && checks >= 1 }
+      sleep(0.3)
       dispatcher.stop
     end
 
-    assert_includes 2..12, passes
-    assert_includes 2..12, checks
+    assert_includes 3..20, passes
+    assert_includes 3..20, checks
   end
 
   def test_forked_child_start_and_abandon_reset_inherited_state

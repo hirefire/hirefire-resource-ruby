@@ -249,6 +249,40 @@ class HireFire::LeaseTest < Minitest::Test
     assert_empty target.job_queues
   end
 
+  def test_demote_discards_inflight_request_error_and_preserves_newer_grant
+    target = lease
+    entered = Queue.new
+    release = Queue.new
+    calls = 0
+    stub_request(:post, LEASE_URL).to_return do |_request|
+      calls += 1
+      if calls == 1
+        entered << true
+        release.pop
+        raise Errno::ECONNRESET
+      end
+      {
+        status: 200,
+        headers: {"HireFire-Lease-Granted" => "true", "HireFire-Lease-TTL" => "5", "HireFire-Sample-Frequency" => "15"},
+        body: {version: 1, job_queues: [{"name" => "worker", "strategy" => "jql"}]}.to_json
+      }
+    end
+
+    stale = Thread.new { target.request_if_due(hold: ->(_) { true }) }
+    Timeout.timeout(5) { entered.pop }
+    target.demote!
+    assert target.request_if_due(hold: ->(_) { true })
+    assert target.granted?
+
+    release << true
+    assert_nil Timeout.timeout(5) { stale.value }
+    assert target.granted?
+    assert_equal ["worker"], target.job_queues.map { |entry| entry["name"] }
+  ensure
+    release << true
+    stale&.join(1)
+  end
+
   def test_grant_body_parsing_normalization_and_trace
     stub_lease_response(granted: true, body: "")
     lease.request_if_due(hold: ->(_) { true })

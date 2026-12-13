@@ -151,10 +151,8 @@ class HireFire::Source::CPU::UsageTest < Minitest::Test
     end
     assert_nil Usage.read("/nonexistent/cgroup/file")
 
-    File.stubs(:readable?).returns(true)
     File.stubs(:binread).raises(Errno::ENOENT)
     assert_nil Usage.read("/proc/1/stat")
-    File.unstub(:readable?)
     File.unstub(:binread)
 
     with_proc_stat(

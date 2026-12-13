@@ -33,7 +33,8 @@ module HireFire
     private
 
     def held_until_closed?(response)
-      defined?(::Rack::BodyProxy) && response.is_a?(Array) && response.size == 3
+      defined?(::Rack::BodyProxy) && response.is_a?(Array) && response.size == 3 &&
+        response[0].to_i != -1 && !response[2].nil?
     end
 
     def process_request_queue_time(env)

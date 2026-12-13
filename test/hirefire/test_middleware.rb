@@ -241,8 +241,10 @@ class HireFire::MiddlewareTest < Minitest::Test
     assert_raises(ArgumentError) { HireFire::Middleware.new(proc { |_| raise ArgumentError, "boom" }).call(single_threaded_env) }
     assert_nil HireFire.configuration.requests.open_until
 
-    [Rack::Response.new(["ok"]), [200, {}]].each do |response|
-      assert_same response, HireFire::Middleware.new(proc { |_| response }).call(single_threaded_env)
+    [Rack::Response.new(["ok"]), [200, {}], [-1, {}, []], ["-1", {}, []], [200, {}, nil]].each do |response|
+      result = HireFire::Middleware.new(proc { |_| response }).call(single_threaded_env)
+      assert_same response, result
+      refute_instance_of Rack::BodyProxy, result[2] if result.is_a?(Array)
       assert_nil HireFire.configuration.requests.open_until
     end
 

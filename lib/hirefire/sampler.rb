@@ -4,7 +4,7 @@ module HireFire
   class Sampler
     def initialize(configuration)
       @configuration = configuration
-      @once = Once.new(configuration)
+      @once = Log::Once.new(configuration)
     end
 
     def can_sample?(plan)

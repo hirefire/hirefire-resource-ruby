@@ -8,7 +8,7 @@ module HireFire
 
     def initialize
       @job_queues = Source::JobQueues.new
-      @once = Once.new(self)
+      @once = Log::Once.new(self)
       @buffer = nil
       @requests = nil
       @dispatcher = nil

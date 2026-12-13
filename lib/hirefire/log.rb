@@ -11,6 +11,27 @@ module HireFire
     UNSHOWN = "an error that cannot be shown (%s)"
     private_constant :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN
 
+    class Once
+      LIMIT = 256
+
+      def initialize(configuration)
+        @configuration = configuration
+        @mutex = Mutex.new
+        @seen = {}
+      end
+
+      def log(level, kind, key = nil)
+        @mutex.synchronize do
+          seen = (@seen[kind] ||= {})
+          return if seen[key]
+
+          seen.shift while seen.size >= LIMIT
+          seen[key] = true
+        end
+        Log.safe(@configuration.logger, level, yield)
+      end
+    end
+
     def format_error(error)
       "#{clean(error.class.to_s)}: #{clean(error.message.to_s)}"
     rescue StandardError, ScriptError

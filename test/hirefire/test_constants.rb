@@ -30,7 +30,7 @@ class HireFire::ConstantsTest < Minitest::Test
         "Lease::SAMPLE_FREQUENCY_BOUNDS" => 1..3600,
         "Lease::MAX_JOB_QUEUES" => 256,
         "Middleware::REQUEST_QUEUE_TIME_LIMIT" => 60_000,
-        "Once::LIMIT" => 256,
+        "Log::Once::LIMIT" => 256,
         "Plan::MAX_QUEUES" => 64,
         "Plan::MAX_QUEUE_NAME_BYTES" => 128,
         "Source::CPU::Usage paths" => [
@@ -67,7 +67,7 @@ class HireFire::ConstantsTest < Minitest::Test
         "Lease::SAMPLE_FREQUENCY_BOUNDS" => HireFire::Lease::SAMPLE_FREQUENCY_BOUNDS,
         "Lease::MAX_JOB_QUEUES" => HireFire::Lease::MAX_JOB_QUEUES,
         "Middleware::REQUEST_QUEUE_TIME_LIMIT" => HireFire::Middleware::REQUEST_QUEUE_TIME_LIMIT,
-        "Once::LIMIT" => HireFire::Once::LIMIT,
+        "Log::Once::LIMIT" => HireFire::Log::Once::LIMIT,
         "Plan::MAX_QUEUES" => HireFire::Plan::MAX_QUEUES,
         "Plan::MAX_QUEUE_NAME_BYTES" => HireFire::Plan::MAX_QUEUE_NAME_BYTES,
         "Source::CPU::Usage paths" => [

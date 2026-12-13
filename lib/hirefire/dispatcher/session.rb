@@ -39,7 +39,7 @@ module HireFire
         @payload_drops = FailureLog.new("Metrics payload", configuration)
         @cpu_failures = FailureLog.new("CPU sample", configuration)
         @sampler = Sampler.new(configuration)
-        @once = Once.new(configuration)
+        @once = Log::Once.new(configuration)
       end
 
       def start

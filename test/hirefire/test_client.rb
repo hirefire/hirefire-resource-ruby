@@ -293,7 +293,7 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_data_url_defaults_stripping_prefix_and_ipv6
-    ["", "   ", "/", "///"].each do |value|
+    [nil, "", "   "].each do |value|
       ENV["HIREFIRE_DATA_URL"] = value
       req = stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
       HireFire::Client.new(HireFire.configuration).submit_samples("[]")
@@ -366,7 +366,7 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_invalid_data_url_fails_with_reason
-    ["collector.example.com", "ftp://collector.example.com", "https://", "http:///metrics", "ht tp://collector.example.com", "//collector.example.com", "https://collector\xFF.example.com"].each do |url|
+    ["/", "///", " / ", "collector.example.com", "ftp://collector.example.com", "https://", "http:///metrics", "ht tp://collector.example.com", "//collector.example.com", "https://collector\xFF.example.com"].each do |url|
       ENV["HIREFIRE_DATA_URL"] = url
       error = assert_raises(HireFire::Errors::RequestError, "#{url.inspect} was accepted") do
         HireFire::Client.new(HireFire.configuration).submit_samples("[]")

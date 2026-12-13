@@ -179,8 +179,8 @@ module HireFire
 
     def base_url
       @base_url ||= begin
-        url = Env["HIREFIRE_DATA_URL"].to_s.sub(/\/+\z/, "")
-        url = DEFAULT_URL if url.empty?
+        configured = Env["HIREFIRE_DATA_URL"]
+        url = configured ? configured.sub(/\/+\z/, "") : DEFAULT_URL
         uri = parse_http_url(url)
         raise Errors::RequestError, "HIREFIRE_DATA_URL must be an http or https URL with a host." unless uri
 

@@ -256,8 +256,8 @@ module HireFire
       return unless HireFire::Identity.heroku_conflict?
 
       @once.log(:warn, :heroku_conflict) do
-        "[HireFire] HIREFIRE_SERVICE_NAME (#{HireFire::Identity.explicit}) does not " \
-        "match the Heroku DYNO prefix (#{HireFire::Identity.heroku_dyno}). Heroku config vars " \
+        "[HireFire] HIREFIRE_SERVICE_NAME (#{Log.one_line(HireFire::Identity.explicit)}) does not " \
+        "match the Heroku DYNO prefix (#{Log.one_line(HireFire::Identity.heroku_dyno)}). Heroku config vars " \
         "are app-wide, so this makes every dyno identify as the same name. Set it inline per " \
         "process in the Procfile, or unset it to use automatic detection."
       end

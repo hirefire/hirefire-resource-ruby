@@ -181,6 +181,19 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_includes log.string, "app-wide"
   end
 
+  def test_heroku_conflict_warning_escapes_line_breaks_and_control_characters
+    log = capture_logs(@configuration)
+    ENV["HIREFIRE_SERVICE_NAME"] = "web\n[HireFire] forged"
+    ENV["DYNO"] = "worker\r\n\u{85}bad.1"
+
+    @configuration.http_name
+
+    lines = log_lines(log)
+    assert_equal 1, lines.size
+    assert_includes lines.first,
+      '[HireFire] HIREFIRE_SERVICE_NAME (web\n[HireFire] forged) does not match the Heroku DYNO prefix (worker\r\n\x85bad).'
+  end
+
   def test_cpu_and_http_sources_cache_until_identity_changes
     ENV["DYNO"] = "Api.1"
     cpu = @configuration.active_cpu_sources.first

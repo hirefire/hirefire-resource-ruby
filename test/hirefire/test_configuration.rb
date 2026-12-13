@@ -378,6 +378,74 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_equal ["api"], @configuration.buffer.flush.keys
   end
 
+  def test_concurrent_stop_dispatcher_during_hot_sample_does_not_resurrect_request_source
+    HireFire::Dispatcher::Session.any_instance.stubs(:report)
+    ENV["HIREFIRE_TOKEN"] = "token"
+    ENV["DYNO"] = "web.1"
+
+    2.times { @configuration.sample_request_queue_time(5) }
+    assert @configuration.dispatcher.running?
+    @configuration.buffer.flush
+
+    in_start = Queue.new
+    proceed = Queue.new
+    paused = false
+    @configuration.dispatcher.define_singleton_method(:start) do
+      unless paused
+        paused = true
+        in_start << true
+        proceed.pop
+      end
+      false
+    end
+
+    worker = Thread.new { @configuration.sample_request_queue_time(5) }
+    assert in_start.pop(timeout: 2)
+    @configuration.stop_dispatcher(flush: false)
+    ENV.delete("HIREFIRE_TOKEN")
+    proceed << true
+    worker.join
+    @configuration.buffer.flush
+
+    refute @configuration.samples_requests?
+    @configuration.sample_request_queue_time(5)
+    assert_empty @configuration.buffer.flush
+  ensure
+    proceed << true if defined?(proceed)
+    worker&.join
+  end
+
+  def test_concurrent_token_clear_during_cold_sample_does_not_resurrect_request_source
+    ENV["DYNO"] = "web.1"
+    @configuration.token = "token"
+
+    in_start = Queue.new
+    proceed = Queue.new
+    paused = false
+    @configuration.dispatcher.define_singleton_method(:start) do
+      unless paused
+        paused = true
+        in_start << true
+        proceed.pop
+      end
+      false
+    end
+
+    worker = Thread.new { @configuration.sample_request_queue_time(5) }
+    assert in_start.pop(timeout: 2)
+    @configuration.token = ""
+    proceed << true
+    worker.join
+    @configuration.buffer.flush
+
+    refute @configuration.samples_requests?
+    @configuration.sample_request_queue_time(5)
+    assert_empty @configuration.buffer.flush
+  ensure
+    proceed << true if defined?(proceed)
+    worker&.join
+  end
+
   def test_a_request_with_a_token_and_no_identity_records_nothing_and_starts_the_dispatcher
     ENV["HIREFIRE_TOKEN"] = "token"
     @configuration.dispatcher.expects(:start).twice.returns(false)

@@ -20,12 +20,13 @@ module HireFire
       @always_on_cpu = nil
       @always_on_http = nil
       @request_source = nil
+      @request_source_generation = 0
       @http_active = false
     end
 
     def token=(value)
       @token = value
-      @request_source = nil
+      reset_request_source
     end
 
     def logger=(value)
@@ -112,7 +113,10 @@ module HireFire
     end
 
     def reset_request_source
-      @request_source = nil
+      @mutex.synchronize do
+        @request_source = nil
+        @request_source_generation += 1
+      end
     end
 
     def samples_requests?
@@ -122,13 +126,21 @@ module HireFire
     def sample_request_queue_time(value)
       source = @request_source
       if source.nil?
+        generation = @mutex.synchronize { @request_source_generation }
         return if token.nil? || Identity.one_off?
 
         mark_http_active!
         source = http_source
+        source&.sample(value)
+        if dispatcher.start
+          reset_request_source
+        elsif !source.nil?
+          @mutex.synchronize { @request_source = source if @request_source_generation == generation }
+        end
+      else
+        source.sample(value)
+        reset_request_source if dispatcher.start
       end
-      source&.sample(value)
-      @request_source = dispatcher.start ? nil : source
     end
 
     def active_cpu_sources
@@ -148,7 +160,7 @@ module HireFire
       @requests&.reinit_after_fork
       @always_on_cpu = nil
       @always_on_http = nil
-      @request_source = nil
+      reset_request_source
     end
 
     def prefork_web_handoff?

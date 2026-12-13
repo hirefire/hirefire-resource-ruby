@@ -243,6 +243,28 @@ class HireFire::SamplerTest < Minitest::Test
     assert_empty trace["ops"]
   end
 
+  def test_an_adapter_working_sampler_is_skipped_when_the_round_stops_being_live
+    live = true
+    working_called = false
+    adapter = plan_adapter(
+      job_queue_latency: -> {
+        live = false
+        2.5
+      },
+      job_queue_working: -> {
+        working_called = true
+        3
+      }
+    )
+
+    with_plan_adapters("sidekiq" => adapter) do
+      sample_plan(planned("worker", "strategy" => "jql")) { live }
+    end
+
+    refute working_called
+    assert_empty buffer.flush
+  end
+
   def test_samples_go_to_the_buffer_of_the_configuration_the_sampler_was_given
     other = HireFire::Configuration.new
     other.dyno(:worker) { 7 }

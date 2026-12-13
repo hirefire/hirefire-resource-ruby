@@ -71,7 +71,7 @@ module HireFire
       end
 
       record("Plan sampler", entry.name, entry.strategy, live) { entry.call }
-      record("Plan working sampler", entry.name, Strategy::WRK, live) { entry.working } if entry.samples_working?
+      record("Plan working sampler", entry.name, Strategy::WRK, live) { entry.working } if entry.samples_working? && live.call
     end
 
     def record(label, name, strategy, live)

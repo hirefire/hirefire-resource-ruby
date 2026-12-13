@@ -534,14 +534,15 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     job_queue_pass
     session.flush
     assert_equal [:worker], sampled
-    assert_equal 1, bodies[0].first["sample_trace"]["ops"].size
+    refute bodies[0].first.key?("sample_trace")
     refute bodies[0].any? { |row| row.dig("metrics", "jql") }
 
     HireFire.reset
     @log = capture_logs
     WebMock.reset_executed_requests!
     @session = nil
-    lease = stub_lease(granted: true)
+    bodies = capture_ingest_bodies
+    lease = stub_lease(granted: true, trace: true)
     HireFire.configuration.dyno(:worker) do
       Timecop.freeze(Time.now + HireFire::Dispatcher::Session::SAMPLE_ROUND_LIMIT + 1)
       3.times { session.renew }
@@ -556,6 +557,9 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
       assert_empty HireFire.configuration.buffer.flush
       session.renew
       assert_requested lease, times: 2
+      HireFire.configuration.buffer.sample("worker", "jqs", 1)
+      session.report
+      refute bodies.last.first.key?("sample_trace")
     end
 
     HireFire.reset

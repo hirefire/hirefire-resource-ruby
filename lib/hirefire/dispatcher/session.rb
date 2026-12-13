@@ -100,7 +100,7 @@ module HireFire
         @lease.sample_if_due do
           @round_started_at = Clock.monotonic
           trace = @sampler.round(@lease.job_queues, method(:sampling?))
-          @mutex.synchronize { @pending_sample_trace = trace }
+          @mutex.synchronize { @pending_sample_trace = trace if sampling? }
         ensure
           @round_started_at = nil
         end

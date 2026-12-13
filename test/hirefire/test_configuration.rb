@@ -105,9 +105,24 @@ class HireFire::ConfigurationTest < Minitest::Test
     name = @configuration.job_queues.map(&:name).first
     assert_equal "caf\u{E9}", name
     assert_equal Encoding::UTF_8, name.encoding
+    assert_raises(HireFire::Errors::DuplicateDynoError) do
+      @configuration.dyno("caf\u{E9}".encode(Encoding::ISO_8859_1)) { 1 }
+    end
 
-    @configuration.dyno("caf\u{E9}".encode(Encoding::ISO_8859_1)) { 1 }
-    assert_equal "caf\u{E9}", @configuration.job_queues.map(&:name).last.encode(Encoding::UTF_8)
+    latin = HireFire::Configuration.new
+    latin.dyno("caf\u{E9}".encode(Encoding::ISO_8859_1)) { 1 }
+    latin_name = latin.job_queues.map(&:name).first
+    assert_equal "caf\u{E9}", latin_name
+    assert_equal Encoding::UTF_8, latin_name.encoding
+    assert latin.job_queues.find_by_name("caf\u{E9}")
+    assert_equal "config.dyno name exceeds 128 bytes (got 130).",
+      assert_raises(ArgumentError) { latin.dyno(("é" * 65).encode(Encoding::ISO_8859_1)) { 1 } }.message
+
+    latin.dyno("  worker  ".encode(Encoding::UTF_16LE)) { 2 }
+    assert_equal Encoding::UTF_8, latin.job_queues.find_by_name("worker").name.encoding
+
+    unconvertible = (+"\x81").force_encoding(Encoding::Windows_1252)
+    assert_raises(ArgumentError) { latin.dyno(unconvertible) { 1 } }
   end
 
   def test_dyno_name_limit_counts_utf8_bytes
@@ -175,9 +190,17 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_same cpu, @configuration.active_cpu_sources.first
     assert_same http, @configuration.http_source
 
+    ENV["DYNO"] = "api.1"
+    lowercased_cpu = @configuration.active_cpu_sources.first
+    lowercased_http = @configuration.http_source
+    refute_same cpu, lowercased_cpu
+    refute_same http, lowercased_http
+    assert_equal "api", lowercased_cpu.name
+    assert_equal "api", lowercased_http.name
+
     ENV["DYNO"] = "worker.1"
-    refute_same cpu, @configuration.active_cpu_sources.first
-    refute_same http, @configuration.http_source
+    refute_same lowercased_cpu, @configuration.active_cpu_sources.first
+    refute_same lowercased_http, @configuration.http_source
     assert_equal "worker", @configuration.active_cpu_sources.first.name
     assert_equal "worker", @configuration.http_source.name
   end

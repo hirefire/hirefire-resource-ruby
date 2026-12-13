@@ -101,7 +101,7 @@ module HireFire
         return nil
       end
 
-      if @always_on_http.nil? || !@always_on_http.name.casecmp?(name)
+      if @always_on_http.nil? || @always_on_http.name != name
         @always_on_http = Source::HTTP.new(name, buffer)
       end
       @always_on_http
@@ -134,7 +134,7 @@ module HireFire
         return []
       end
 
-      if @always_on_cpu.nil? || !@always_on_cpu.name.casecmp?(identity)
+      if @always_on_cpu.nil? || @always_on_cpu.name != identity
         @always_on_cpu = Source::CPU.new(identity, buffer)
       end
       [@always_on_cpu]
@@ -161,10 +161,7 @@ module HireFire
     private
 
     def coerce_name!(given)
-      name = given.to_s
-      name = name.dup.force_encoding(Encoding::UTF_8) if name.encoding == Encoding::BINARY
-      name = name.valid_encoding? ? name.strip : ""
-
+      name = utf8_name(given.to_s)
       if name.empty?
         raise ArgumentError,
           "config.dyno requires a dyno name as its first argument (got #{given.inspect})."
@@ -176,6 +173,16 @@ module HireFire
       end
 
       name
+    end
+
+    def utf8_name(name)
+      name = name.dup.force_encoding(Encoding::UTF_8) if name.encoding == Encoding::BINARY
+      return "" unless name.valid_encoding?
+
+      name = name.encode(Encoding::UTF_8) unless name.encoding == Encoding::UTF_8
+      name.strip
+    rescue EncodingError
+      ""
     end
 
     def register(name, &sampler)

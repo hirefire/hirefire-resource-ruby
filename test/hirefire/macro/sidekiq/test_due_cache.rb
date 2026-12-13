@@ -505,8 +505,15 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
   def test_a_fork_reset_forgets_the_round_and_works_when_the_lock_was_held
     plant("schedule", queue: "default", age: 100)
     assert_equal 1, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
-    holder = Thread.new { Cache.instance_variable_get(:@mutex).synchronize { sleep } }
-    wait_until { holder.status == "sleep" }
+    locked = Queue.new
+    release = Queue.new
+    holder = Thread.new do
+      Cache.instance_variable_get(:@mutex).synchronize do
+        locked << true
+        release.pop
+      end
+    end
+    Timeout.timeout(5) { locked.pop }
 
     Macro.reinit_after_fork
     plant("schedule", queue: "default", age: 90)
@@ -516,7 +523,17 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     assert_equal 2, Macro.job_queue_size(:default, **SCHEDULE_SIZE)
     assert_equal 2, reads("schedule").count(&:zero?)
   ensure
-    holder&.kill
+    release << true
+    holder&.join(1)
+  end
+
+  def test_working_map_size_deduplicates_processes_returned_by_sscan
+    plant_running(queue: "default")
+    Sidekiq::RedisClientAdapter::CompatClient.any_instance.stubs(:sscan)
+      .with("processes")
+      .returns(["process:mock", "process:mock"].each)
+
+    assert_equal 1, Cache.send(:working_map_size)
   end
 
   def test_the_fork_reset_of_the_dispatcher_reaches_the_due_cache

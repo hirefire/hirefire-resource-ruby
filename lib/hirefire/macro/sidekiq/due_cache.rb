@@ -103,7 +103,7 @@ module HireFire
 
           def working_map_size
             ::Sidekiq.redis do |connection|
-              processes = connection.sscan("processes").to_a
+              processes = connection.sscan("processes").to_a.uniq
               next 0 if processes.empty?
 
               connection.pipelined do |pipeline|

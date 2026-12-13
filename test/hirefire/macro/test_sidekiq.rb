@@ -677,6 +677,34 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 1, HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, skip_scheduled: true, skip_retries: true)
   end
 
+  def test_server_lookup_deduplicates_processes_returned_twice_by_sscan
+    enqueue_working(queue: "default", run_at: Time.now.to_i - 60)
+    shadow = <<~LUA
+      local real_redis = redis
+      local sscan_calls = 0
+      local redis = {
+        call = function(...)
+          local cmd, key = ...
+          if cmd == "SSCAN" and key == "processes" then
+            sscan_calls = sscan_calls + 1
+            if sscan_calls == 1 then
+              return {"1", {"process:mock"}}
+            else
+              return {"0", {"process:mock"}}
+            end
+          end
+          return real_redis.call(...)
+        end
+      }
+    LUA
+    script = shadow + HireFire::Macro::Sidekiq::JobQueueSize::SERVER_SIDE_SCRIPT
+
+    count = Sidekiq.redis do |connection|
+      connection.call("eval", script, 0, Time.now.to_f, -1, 1, 1, 0, 10_000, "default")
+    end
+    assert_equal 1, count
+  end
+
   def test_a_server_that_keeps_reporting_a_missing_script_is_asked_twice_and_no_more
     noscript = ::RedisClient::CommandError.new("NOSCRIPT No matching script. Please use EVAL.")
     connection = mock("connection")

@@ -231,21 +231,25 @@ module HireFire
           local function working_size(queues, now)
              local size = 0
              local cursor = "0"
+             local seen = {}
 
              repeat
                 local process_sets = redis.call("SSCAN", "processes", cursor)
                 cursor = process_sets[1]
 
                 for _, process_key in ipairs(process_sets[2]) do
-                   local worker_key = process_key .. ":work"
-                   local worker_data = redis.call("HGETALL", worker_key)
+                   if not seen[process_key] then
+                      seen[process_key] = true
+                      local worker_key = process_key .. ":work"
+                      local worker_data = redis.call("HGETALL", worker_key)
 
-                   for i = 2, #worker_data, 2 do
-                      local ok, worker = pcall(cjson_decode, worker_data[i])
+                      for i = 2, #worker_data, 2 do
+                         local ok, worker = pcall(cjson_decode, worker_data[i])
 
-                      if ok and type(worker) == "table" and worker.queue ~= nil and (next(queues) == nil or queues[worker.queue])
-                         and (tonumber(worker.run_at) or math.huge) <= now then
-                         size = size + 1
+                         if ok and type(worker) == "table" and worker.queue ~= nil and (next(queues) == nil or queues[worker.queue])
+                            and (tonumber(worker.run_at) or math.huge) <= now then
+                            size = size + 1
+                         end
                       end
                    end
                 end

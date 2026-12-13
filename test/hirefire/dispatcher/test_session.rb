@@ -125,6 +125,41 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_equal [2000, 2001, 2002, 2003, 2004], attempts
   end
 
+  def test_unauthorized_does_not_log_recovery_for_dispatch_failures_or_payload_drops
+    ENV["DYNO"] = "web.1"
+    attempts = []
+    statuses = [500, 500, 401, 200]
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do |_request|
+      attempts << Time.now.to_i
+      {status: statuses.shift || 200}
+    end
+    (1000..1007).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
+
+    assert_equal [1000, 1002, 1006, 1007], attempts
+    refute_includes @log.string, "Dispatch recovered"
+
+    @session = nil
+    @log = capture_logs
+    statuses = [413, 413, 401, 200]
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do |_request|
+      {status: statuses.shift || 200}
+    end
+    (2000..2002).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
+    refute_includes @log.string, "Metrics payload recovered"
+
+    Timecop.freeze(Time.at(2003)) { session.report }
+    assert_equal 1, @log.string.scan("Metrics payload recovered after 2 failed attempts.").size
+
+    @session = nil
+    @log = capture_logs
+    statuses = [500, 500, 413]
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return do |_request|
+      {status: statuses.shift || 200}
+    end
+    (3000..3006).each { |second| Timecop.freeze(Time.at(second)) { session.report } }
+    assert_equal 1, @log.string.scan("Dispatch recovered after 2 failed attempts.").size
+  end
+
   def test_dispatch_failure_repopulates_only_rqt_and_reclaims_seconds_on_next_success
     ENV["DYNO"] = "web.1"
     HireFire::Source::CPU::Usage.stubs(:available_cpus).returns(1.0)

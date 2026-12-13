@@ -60,6 +60,18 @@ class HireFire::Dispatcher::FailureLogTest < Minitest::Test
     assert_equal ["[HireFire] Dispatch error: RuntimeError: down"] * 2, lines
   end
 
+  def test_reset_clears_count_and_interval_without_logging_recovery
+    fail_at(0)
+    fail_at(1)
+    @failure_log.reset
+
+    assert_equal 0, @failure_log.count
+    assert_equal ["[HireFire] Dispatch error: RuntimeError: down"], lines
+
+    fail_at(2)
+    assert_equal ["[HireFire] Dispatch error: RuntimeError: down"] * 2, lines
+  end
+
   def test_a_recorded_message_is_logged_as_given_and_limited_like_a_failure
     HireFire::Clock.stubs(:monotonic).returns(1_000.0)
     2.times { @failure_log.record("Dropped a payload.") }

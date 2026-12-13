@@ -30,6 +30,10 @@ module HireFire
 
       def recovered
         log(:info, "#{@label} recovered after #{@count} failed attempts.") if @count > 1
+        reset
+      end
+
+      def reset
         @count = 0
         @logged_at = nil
       end

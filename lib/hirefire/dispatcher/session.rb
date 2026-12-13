@@ -258,12 +258,17 @@ module HireFire
 
         if response.too_large?
           drop_oversized_payload(body, watermark, trace, server: true)
+          @dispatch_failures.recovered
+        elsif response.unauthorized?
+          @last_rqt_second = watermark
+          clear_trace(trace)
+          @dispatch_failures.reset
         else
           @last_rqt_second = watermark
           clear_trace(trace)
           @payload_drops.recovered
+          @dispatch_failures.recovered
         end
-        @dispatch_failures.recovered
       end
 
       def repopulate_rqt(data)

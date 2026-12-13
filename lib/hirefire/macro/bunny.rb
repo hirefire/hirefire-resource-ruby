@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "openssl"
+require "timeout"
 require_relative "../errors"
 require_relative "../plan/hooks"
 require_relative "../plan/size_only"
@@ -103,7 +105,7 @@ module HireFire
             0
           end
         rescue
-          discard_reused_connection(connection)
+          channel = nil if discard_reused_connection(connection)
           raise
         ensure
           close_channel(channel)
@@ -125,13 +127,13 @@ module HireFire
 
       def close_channel(channel)
         channel&.close
-      rescue ::Bunny::Exception, Timeout::Error
+      rescue ::Bunny::Exception, Timeout::Error, IOError, SystemCallError, OpenSSL::SSL::SSLError
         nil
       end
 
       def close_connection(connection)
         connection&.close
-      rescue ::Bunny::Exception, Timeout::Error
+      rescue ::Bunny::Exception, Timeout::Error, IOError, SystemCallError, OpenSSL::SSL::SSLError
         nil
       end
 
@@ -173,12 +175,16 @@ module HireFire
 
       def discard_reused_connection(connection)
         @connection_mutex.synchronize do
-          close_reused_connection if @reused_connection.equal?(connection)
+          next false unless @reused_connection.equal?(connection)
+
+          close_reused_connection
+          true
         end
       end
 
       def close_reused_connection
         close_connection(@reused_connection)
+      ensure
         @reused_connection = nil
         @reused_url = nil
       end

@@ -475,19 +475,61 @@ class HireFire::Macro::BunnyTest < Minitest::Test
   end
 
   def test_connection_close_failure_does_not_mask_body_error
+    [
+      ::Bunny::Exception.new("boom"),
+      Timeout::Error.new("timeout"),
+      IOError.new("closed stream"),
+      Errno::EPIPE.new,
+      OpenSSL::SSL::SSLError.new("ssl shutdown failed")
+    ].each do |close_error|
+      channel = mock("channel")
+      channel.expects(:queue).with("default", passive: true).raises(::Bunny::AccessRefused.new("ACCESS_REFUSED", channel, nil))
+      channel.expects(:close).once.raises(close_error)
+      connection = mock("connection")
+      connection.expects(:start).once
+      connection.expects(:create_channel).once.returns(channel)
+      connection.expects(:close).once.raises(close_error)
+      ::Bunny.expects(:new).once.returns(connection)
+
+      error = assert_raises(::Bunny::AccessRefused, close_error.class.name) do
+        HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL)
+      end
+      assert_equal "ACCESS_REFUSED", error.message
+    end
+  end
+
+  def test_failed_sample_on_reused_connection_does_not_close_channel_after_discarding_connection
     channel = mock("channel")
     channel.expects(:queue).with("default", passive: true).raises(::Bunny::AccessRefused.new("ACCESS_REFUSED", channel, nil))
-    channel.expects(:close).once.raises(::Bunny::Exception.new("channel close boom"))
-    connection = mock("connection")
-    connection.expects(:start).once
+    channel.expects(:close).never
+    connection = mock("reused-connection")
+    connection.stubs(:start)
+    connection.stubs(:open?).returns(true)
     connection.expects(:create_channel).once.returns(channel)
-    connection.expects(:close).once.raises(::Bunny::Exception.new("close boom"))
+    connection.expects(:close).once
     ::Bunny.expects(:new).once.returns(connection)
 
     error = assert_raises(::Bunny::AccessRefused) do
-      HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL)
+      HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: AMQP_URL, reuse_connection: true)
     end
     assert_equal "ACCESS_REFUSED", error.message
+    assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
+    assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_url)
+  ensure
+    HireFire::Macro::Bunny.reinit_after_fork
+  end
+
+  def test_close_reused_connection_clears_state_even_when_close_raises_unexpectedly
+    connection = mock("broken-reused-connection")
+    connection.expects(:close).once.raises(RuntimeError, "unexpected close failure")
+    HireFire::Macro::Bunny.instance_variable_set(:@reused_connection, connection)
+    HireFire::Macro::Bunny.instance_variable_set(:@reused_url, AMQP_URL)
+
+    assert_raises(RuntimeError) { HireFire::Macro::Bunny.release }
+    assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_connection)
+    assert_nil HireFire::Macro::Bunny.instance_variable_get(:@reused_url)
+  ensure
+    HireFire::Macro::Bunny.reinit_after_fork
   end
 
   def test_setup_channel_closes_connection_when_channel_creation_fails

@@ -43,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Forked web processes (such as Puma `fork_worker`) now report Request Queue Time instead of retaining samples in memory, and duplicate `HireFire::Middleware` instances measure each request once.
-- Bounded Redis and Lua scans and connection timeouts across Sidekiq, Resque, and Bunny (5-second Bunny timeout, removed `KEYS` scans in Resque and Sidekiq `server: true`, and capped large Sidekiq and Resque scans so huge queues do not stall Redis or workers). Over-budget Sidekiq working and Resque delayed reads raise `HireFire::Errors::SampleIncompleteError`.
+- Bounded Redis and Lua scans and connection timeouts across Sidekiq, Resque, and Bunny (5-second Bunny timeout, removed `KEYS` scans in Resque and Sidekiq `server: true`, and capped large Sidekiq and Resque scans so huge queues do not stall Redis or workers). Over-budget Sidekiq working and Resque delayed and worker reads raise `HireFire::Errors::SampleIncompleteError`.
 - Good Job latency sorting for immediate jobs, compatibility with Good Job 3.0 to 3.15, and inclusion of jobs whose worker died mid-run.
 - Resque excludes jobs from workers with expired heartbeats, and Que latency uses the database clock to prevent negative values from clock skew.
 - Sidekiq latency and `server: true` handle malformed or future timestamps safely instead of failing the sample.

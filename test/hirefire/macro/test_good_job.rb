@@ -661,16 +661,50 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     def test_paused_cache_does_not_leak_nil_when_a_round_ends_concurrently
       with_pauses do
         BasicJob.perform_later
-        ::GoodJob::Setting.pause(queue: "default")
-        HireFire::Macro::GoodJob.before_sample_job_queues
-        racer = Object.new
-        racer.define_singleton_method(:nil?) do
-          HireFire::Macro::GoodJob.after_sample_job_queues
-          false
-        end
-        HireFire::Macro::GoodJob.instance_variable_set(:@round_paused, racer)
+        BasicJob.set(queue: :mailer).perform_later
 
-        assert_equal 0, HireFire::Macro::GoodJob.job_queue_size
+        round1 = HireFire::Macro::GoodJob.before_sample_job_queues
+        round2 = HireFire::Macro::GoodJob.before_sample_job_queues
+        assert_equal 2, HireFire::Macro::GoodJob.job_queue_size
+
+        HireFire::Macro::GoodJob.after_sample_job_queues(round1)
+        ::GoodJob::Setting.pause(queue: "mailer")
+        reads = settings_reads(PAUSE_READ) { assert_equal 2, HireFire::Macro::GoodJob.job_queue_size }
+        assert_equal 0, reads
+        HireFire::Macro::GoodJob.after_sample_job_queues(round2)
+
+        ::GoodJob::Setting.unpause(queue: "mailer")
+        in_read = Queue.new
+        release_read = Queue.new
+        original_paused = ::GoodJob::Setting.method(:paused)
+        intercepted = false
+        ::GoodJob::Setting.define_singleton_method(:paused) do |*args|
+          result = original_paused.call(*args)
+          unless intercepted
+            intercepted = true
+            in_read << true
+            release_read.pop
+          end
+          result
+        end
+
+        first_round = HireFire::Macro::GoodJob.before_sample_job_queues
+        racer = Thread.new { HireFire::Macro::GoodJob.job_queue_size }
+        Timeout.timeout(5) { in_read.pop }
+
+        HireFire::Macro::GoodJob.after_sample_job_queues(first_round)
+        ::GoodJob::Setting.pause(queue: "mailer")
+        second_round = HireFire::Macro::GoodJob.before_sample_job_queues
+
+        release_read << true
+        assert_equal 2, racer.value
+
+        assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      ensure
+        release_read << true if release_read
+        racer&.join(5)
+        ::GoodJob::Setting.define_singleton_method(:paused, original_paused) if original_paused
+        HireFire::Macro::GoodJob.after_sample_job_queues(second_round) if second_round
       end
     end
   end

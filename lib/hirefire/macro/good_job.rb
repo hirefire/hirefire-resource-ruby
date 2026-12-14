@@ -23,7 +23,11 @@ module HireFire
       SKIP_LOCKED_CLAIM = "lock_type = 1 AND locked_by_id IS NOT NULL"
       NO_SKIP_LOCKED_CLAIM = "lock_type IS DISTINCT FROM 1 OR locked_by_id IS NULL"
       DISCARDED_ENUM = 5
-      private_constant :DISCARDED_ENUM
+      Round = Struct.new(:paused)
+      private_constant :DISCARDED_ENUM, :Round
+
+      @round_mutex = Mutex.new
+      @round = nil
 
       def library_loaded?
         !!defined?(::GoodJob)
@@ -63,17 +67,18 @@ module HireFire
       end
 
       def before_sample_job_queues
-        @round = true
-        @round_paused = nil
+        @round_mutex.synchronize { @round = Round.new }
       end
 
-      def after_sample_job_queues(_token = nil)
-        @round = false
-        @round_paused = nil
+      def after_sample_job_queues(token = nil)
+        @round_mutex.synchronize do
+          @round = nil if token.nil? || @round.equal?(token)
+        end
       end
 
       def reinit_after_fork
-        after_sample_job_queues
+        @round_mutex = Mutex.new
+        @round = nil
       end
 
       private
@@ -90,10 +95,13 @@ module HireFire
 
       def paused?
         return false unless pauses_supported? && ::GoodJob.configuration.enable_pauses
-        return any_paused? unless @round
 
-        cached = @round_paused
-        cached.nil? ? (@round_paused = any_paused?) : cached
+        round, cached = @round_mutex.synchronize { [@round, @round&.paused] }
+        return cached unless cached.nil?
+
+        value = any_paused?
+        @round_mutex.synchronize { round.paused = value if @round.equal?(round) } if round
+        value
       end
 
       def pauses_supported?

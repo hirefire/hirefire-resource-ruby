@@ -76,6 +76,54 @@ class HireFire::Macro::SolidQueueTest < Minitest::Test
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
   end
 
+  def test_stale_round_token_and_inflight_read_cannot_clobber_a_newer_round
+    BasicJob.perform_later
+    BasicJob.set(queue: :mailer).perform_later
+
+    round1 = HireFire::Macro::SolidQueue.before_sample_job_queues
+    round2 = HireFire::Macro::SolidQueue.before_sample_job_queues
+    assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size
+
+    HireFire::Macro::SolidQueue.after_sample_job_queues(round1)
+    pause_queue("mailer")
+    reads = capture_sql { assert_equal 2, HireFire::Macro::SolidQueue.job_queue_size }
+    assert_equal 0, reads.count { |sql| sql.match?(PAUSE_READ) }
+    HireFire::Macro::SolidQueue.after_sample_job_queues(round2)
+
+    resume_queue("mailer")
+    in_pluck = Queue.new
+    release_pluck = Queue.new
+    original_pluck = ::SolidQueue::Pause.method(:pluck)
+    intercepted = false
+    ::SolidQueue::Pause.define_singleton_method(:pluck) do |*args|
+      result = original_pluck.call(*args)
+      unless intercepted
+        intercepted = true
+        in_pluck << true
+        release_pluck.pop
+      end
+      result
+    end
+
+    first_round = HireFire::Macro::SolidQueue.before_sample_job_queues
+    racer = Thread.new { HireFire::Macro::SolidQueue.job_queue_size }
+    Timeout.timeout(5) { in_pluck.pop }
+
+    HireFire::Macro::SolidQueue.after_sample_job_queues(first_round)
+    pause_queue("mailer")
+    second_round = HireFire::Macro::SolidQueue.before_sample_job_queues
+
+    release_pluck << true
+    assert_equal 2, racer.value
+
+    assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size
+  ensure
+    release_pluck << true if release_pluck
+    racer&.join(5)
+    ::SolidQueue::Pause.singleton_class.send(:remove_method, :pluck) if ::SolidQueue::Pause.singleton_class.method_defined?(:pluck, false)
+    HireFire::Macro::SolidQueue.after_sample_job_queues(second_round) if second_round
+  end
+
   def test_the_first_job_of_a_queue_without_rows_is_counted_at_once
     BasicJob.perform_later
     assert_equal 1, HireFire::Macro::SolidQueue.job_queue_size

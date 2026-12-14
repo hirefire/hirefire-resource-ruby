@@ -18,6 +18,12 @@ module HireFire
         }.freeze
       }.freeze
 
+      Round = Struct.new(:paused)
+      private_constant :Round
+
+      @round_mutex = Mutex.new
+      @round = nil
+
       def library_loaded?
         !!defined?(::SolidQueue)
       end
@@ -50,25 +56,29 @@ module HireFire
       end
 
       def before_sample_job_queues
-        @round = true
-        @round_paused_queues = nil
+        @round_mutex.synchronize { @round = Round.new }
       end
 
-      def after_sample_job_queues(_token = nil)
-        @round = false
-        @round_paused_queues = nil
+      def after_sample_job_queues(token = nil)
+        @round_mutex.synchronize do
+          @round = nil if token.nil? || @round.equal?(token)
+        end
       end
 
       def reinit_after_fork
-        after_sample_job_queues
+        @round_mutex = Mutex.new
+        @round = nil
       end
 
       private
 
       def paused_queues
-        return ::SolidQueue::Pause.pluck(:queue_name) unless @round
+        round, cached = @round_mutex.synchronize { [@round, @round&.paused] }
+        return cached unless cached.nil?
 
-        @round_paused_queues ||= ::SolidQueue::Pause.pluck(:queue_name)
+        value = ::SolidQueue::Pause.pluck(:queue_name)
+        @round_mutex.synchronize { round.paused = value if @round.equal?(round) } if round
+        value
       end
 
       def matching(relation, column, queues)

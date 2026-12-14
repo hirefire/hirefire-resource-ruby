@@ -12,7 +12,9 @@ module HireFire
       when String then parse(value)
       when Numeric then value.to_f if value.real?
       end
-      number if !number.nil? && number.finite? && number >= 0
+      return if number.nil? || !number.finite? || number < 0
+
+      (number.is_a?(Float) && number.zero?) ? 0.0 : number
     end
 
     def format(value)

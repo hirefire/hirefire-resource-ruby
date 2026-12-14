@@ -22,6 +22,21 @@ class HireFire::SampleTest < Minitest::Test
     end
   end
 
+  def test_negative_zero_floats_are_normalized_to_positive_zero
+    [-0.0, BigDecimal("-0.0"), BigDecimal("-1e-400")].each do |value|
+      sample = HireFire::Sample.coerce(value)
+
+      assert_instance_of Float, sample
+      assert_equal 0.0, sample
+      assert_operator 1.0 / sample, :>, 0
+      assert_equal "0.0", JSON.generate(sample)
+    end
+
+    integer_zero = HireFire::Sample.coerce(0)
+    assert_instance_of Integer, integer_zero
+    assert_equal "0", JSON.generate(integer_zero)
+  end
+
   def test_a_value_that_is_not_a_finite_number_of_zero_or_more_is_no_sample
     [
       true,

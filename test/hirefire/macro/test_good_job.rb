@@ -381,6 +381,43 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     assert_equal 0, checkouts
   end
 
+  def test_sampling_does_not_permanently_checkout_or_deprecate_connections
+    skip "ActiveRecord.permanent_connection_checkout unavailable" unless ActiveRecord.respond_to?(:permanent_connection_checkout=)
+
+    Timecop.freeze(1.minute.ago) { BasicJob.perform_later }
+    interrupted_id = Timecop.freeze(2.minutes.ago) { BasicJob.perform_later.job_id }
+    mark_started(interrupted_id, at: 1.minute.ago)
+
+    pool = good_job_class.connection_pool
+    previous_mode = ActiveRecord.permanent_connection_checkout
+    previous_behavior = ActiveRecord.deprecator.behavior
+    warnings = []
+    ActiveRecord.deprecator.behavior = ->(message, *_args) { warnings << message }
+
+    [true, :deprecated, :disallowed].each do |mode|
+      ActiveRecord.permanent_connection_checkout = mode
+      warnings.clear
+
+      [
+        -> { HireFire::Macro::GoodJob.job_queue_latency },
+        -> { HireFire::Macro::GoodJob.job_queue_working },
+        -> { HireFire::Macro::GoodJob.job_queue_size },
+        -> { HireFire::Macro::GoodJob.job_queue_size(skip_working: true) }
+      ].each do |sample|
+        pool.release_connection
+        refute pool.active_connection?, "expected no active connection before sampling in mode #{mode.inspect}"
+        sample.call
+        refute pool.active_connection?, "sampling pinned a connection in mode #{mode.inspect}"
+      end
+
+      assert_empty warnings, "unexpected deprecation warnings in mode #{mode.inspect}: #{warnings.inspect}"
+    end
+  ensure
+    pool&.release_connection
+    ActiveRecord.permanent_connection_checkout = previous_mode unless previous_mode.nil?
+    ActiveRecord.deprecator.behavior = previous_behavior unless previous_behavior.nil?
+  end
+
   def test_job_queue_working_idle_is_zero
     working = HireFire::Macro::GoodJob.job_queue_working
     assert_integer_count working

@@ -73,4 +73,32 @@ class HireFire::Macro::Helpers::ActiveRecordConnectionTest < Minitest::Test
       assert_equal :ran, @host.probe
     end
   end
+
+  def test_passes_prevent_permanent_checkout_when_pool_supports_it
+    seen_keyword = nil
+    pool = Object.new
+    pool.define_singleton_method(:with_connection) do |prevent_permanent_checkout: false, &block|
+      seen_keyword = prevent_permanent_checkout
+      block.call(:conn)
+    end
+    model = Object.new
+    model.define_singleton_method(:connection_pool) { pool }
+    host = @host
+    host.define_singleton_method(:probe_model) { |target| with_connection(target) { |connection| connection } }
+
+    assert_equal :conn, host.probe_model(model)
+    assert_equal true, seen_keyword
+
+    seen_kwargs = nil
+    wrapper_pool = Object.new
+    wrapper_pool.define_singleton_method(:with_connection) do |**kwargs, &block|
+      seen_kwargs = kwargs
+      block.call(:wrapped)
+    end
+    wrapper_model = Object.new
+    wrapper_model.define_singleton_method(:connection_pool) { wrapper_pool }
+
+    assert_equal :wrapped, host.probe_model(wrapper_model)
+    assert_equal({prevent_permanent_checkout: true}, seen_kwargs)
+  end
 end

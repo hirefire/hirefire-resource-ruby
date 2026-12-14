@@ -146,6 +146,8 @@ module HireFire
     end
 
     def read_grant_body(body)
+      return empty_grant_body if body.nil?
+      return ignore_plan("was not valid JSON") unless body.is_a?(String)
       return empty_grant_body if body.empty?
 
       utf8 = body.b.force_encoding(Encoding::UTF_8)

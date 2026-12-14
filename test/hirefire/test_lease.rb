@@ -382,6 +382,30 @@ class HireFire::LeaseTest < Minitest::Test
     assert_empty @log.string
   end
 
+  def test_nil_and_non_string_grant_bodies_are_handled_safely
+    nil_response = HireFire::Client::Response.new(204, {"HireFire-Lease-Granted" => "true"}, nil)
+    lease.instance_variable_get(:@client).stubs(:request_lease).returns(nil_response)
+    assert_equal :ok, lease.request_if_due(hold: ->(_) { true })
+
+    assert lease.granted?
+    assert_equal false, lease.trace?
+    assert_empty lease.job_queues
+    assert_empty @log.string
+
+    [123, {"job_queues" => []}, []].each do |body|
+      @lease = nil
+      @log = capture_logs
+      response = HireFire::Client::Response.new(200, {"HireFire-Lease-Granted" => "true"}, body)
+      lease.instance_variable_get(:@client).stubs(:request_lease).returns(response)
+      assert_equal :ok, lease.request_if_due(hold: ->(_) { true })
+
+      assert lease.granted?, body.inspect
+      assert_equal false, lease.trace?, body.inspect
+      assert_empty lease.job_queues, body.inspect
+      assert_includes @log.string, "[HireFire] Lease grant body was not valid JSON. Plan ignored.", body.inspect
+    end
+  end
+
   def test_oversized_and_exact_limit_grant_bodies
     oversized = "x" * (HireFire::Client::MAX_BODY_BYTES + 1)
     stub_lease_response(granted: true, freq: 30, body: oversized)

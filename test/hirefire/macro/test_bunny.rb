@@ -133,16 +133,20 @@ class HireFire::Macro::BunnyTest < Minitest::Test
 
   def test_a_404_for_a_queue_that_exists_fails_the_sample
     log = capture_logs
-    channel = mock("channel")
-    down = "NOT_FOUND - home node 'rabbit@b' of durable queue 'default' in vhost '/' is down or inaccessible"
-    channel.expects(:queue).with("default", passive: true).raises(::Bunny::NotFound.new(down, channel, nil))
-    channel.stubs(:close)
-    connection = mock("connection")
-    connection.expects(:create_channel).once.returns(channel)
+    [
+      ["default", "NOT_FOUND - home node 'rabbit@b' of durable queue 'default' in vhost '/' is down or inaccessible"],
+      ["no queue jobs", "NOT_FOUND - home node 'rabbit@b' of durable queue 'no queue jobs' in vhost '/' is down or inaccessible"]
+    ].each do |queue_name, down|
+      channel = mock("channel")
+      channel.expects(:queue).with(queue_name, passive: true).raises(::Bunny::NotFound.new(down, channel, nil))
+      channel.stubs(:close)
+      connection = mock("connection")
+      connection.expects(:create_channel).once.returns(channel)
 
-    error = assert_raises(::Bunny::NotFound) { HireFire::Macro::Bunny.job_queue_size(:default, connection: connection) }
-    assert_equal down, error.message
-    refute_includes log.string, "does not exist"
+      error = assert_raises(::Bunny::NotFound) { HireFire::Macro::Bunny.job_queue_size(queue_name, connection: connection) }
+      assert_equal down, error.message
+      refute_includes log.string, "does not exist"
+    end
   end
 
   def test_missing_queue_as_the_last_queue_opens_no_second_channel

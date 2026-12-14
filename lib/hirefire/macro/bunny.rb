@@ -116,7 +116,7 @@ module HireFire
       private
 
       def missing_queue?(error)
-        error.message.include?("no queue ")
+        error.message.start_with?("NOT_FOUND - no queue ")
       end
 
       def warn_missing_queue_once(name)

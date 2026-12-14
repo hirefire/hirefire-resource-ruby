@@ -18,7 +18,9 @@ module HireFire
         class << self
           def reinit_after_fork
             @mutex = Mutex.new
-            end_sample!
+            @round = nil
+            @caches = {}
+            @working = {}
           end
 
           def begin_sample!

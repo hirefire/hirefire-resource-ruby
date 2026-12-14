@@ -4,8 +4,12 @@ require "test_helper"
 require "fileutils"
 require "timeout"
 require "tmpdir"
+require "support/child_process"
+require "support/fake_server"
 
 class HireFireTest < Minitest::Test
+  include ChildProcess
+
   def test_version
     assert Gem::Version.correct?(HireFire::VERSION)
   end
@@ -1264,6 +1268,301 @@ class HireFireTest < Minitest::Test
 
     ENV["DYNO"] = nil
     refute HireFire.configuration.prefork_web_handoff?
+  end
+
+  def test_fork_inside_a_signal_handler_succeeds_when_unconfigured_and_when_booted
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+
+    unconfigured = ruby_child(<<~'RUBY')
+      require "hirefire-resource"
+      read_io, write_io = IO.pipe
+      done = false
+      pid = nil
+      parent_error = nil
+      Signal.trap("USR2") do
+        begin
+          pid = Process.fork do
+            read_io.close
+            write_io.write("child_ok")
+            write_io.close
+            exit!(0)
+          end
+        rescue => e
+          parent_error = "#{e.class}: #{e.message}"
+        ensure
+          done = true
+        end
+      end
+      Process.kill("USR2", Process.pid)
+      sleep(0.005) until done
+      write_io.close
+      child_output = read_io.read
+      read_io.close
+      exit_status = pid ? Process.wait2(pid).last.exitstatus : nil
+      {"parent_error" => parent_error, "pid" => pid, "child_output" => child_output, "exit_status" => exit_status}
+    RUBY
+
+    assert_nil unconfigured["parent_error"]
+    assert_kind_of Integer, unconfigured["pid"]
+    assert_operator unconfigured["pid"], :>, 0
+    assert_equal "child_ok", unconfigured["child_output"]
+    assert_equal 0, unconfigured["exit_status"]
+
+    server = FakeServer.new do |request|
+      if request.path == "/metrics/lease"
+        {status: 200, headers: {"HireFire-Lease-Granted" => "false"}}
+      else
+        {status: 200}
+      end
+    end
+    begin
+      booted_web = ruby_child(<<~'RUBY', {"HIREFIRE_TOKEN" => "test-token", "HIREFIRE_DATA_URL" => server.url, "DYNO" => "web.1"})
+        require "hirefire-resource"
+        HireFire.configuration.logger = Logger.new(File::NULL)
+        HireFire.boot
+        read_io, write_io = IO.pipe
+        hold, release = IO.pipe
+        done = false
+        pid = nil
+        parent_error = nil
+        Signal.trap("USR2") do
+          begin
+            pid = Process.fork do
+              read_io.close
+              release.close
+              write_io.write(HireFire.configuration.dispatcher.running? ? "running" : "stopped")
+              write_io.close
+              hold.read
+              hold.close
+              exit!(0)
+            end
+          rescue => e
+            parent_error = "#{e.class}: #{e.message}"
+          ensure
+            done = true
+          end
+        end
+        Process.kill("USR2", Process.pid)
+        sleep(0.005) until done
+        write_io.close
+        hold.close
+        child_output = read_io.read
+        read_io.close
+        parent_running = HireFire.configuration.dispatcher.running?
+        release.close
+        exit_status = pid ? Process.wait2(pid).last.exitstatus : nil
+        HireFire.reset
+        {
+          "parent_error" => parent_error,
+          "pid" => pid,
+          "child_output" => child_output,
+          "parent_running" => parent_running,
+          "exit_status" => exit_status
+        }
+      RUBY
+
+      assert_nil booted_web["parent_error"]
+      assert_kind_of Integer, booted_web["pid"]
+      assert_operator booted_web["pid"], :>, 0
+      assert_equal "running", booted_web["child_output"]
+      assert_equal false, booted_web["parent_running"]
+      assert_equal 0, booted_web["exit_status"]
+
+      booted_worker = ruby_child(<<~'RUBY', {"HIREFIRE_TOKEN" => "test-token", "HIREFIRE_DATA_URL" => server.url, "DYNO" => "worker.1"})
+        require "hirefire-resource"
+        HireFire.configuration.logger = Logger.new(File::NULL)
+        HireFire.boot
+        read_io, write_io = IO.pipe
+        done = false
+        pid = nil
+        parent_error = nil
+        Signal.trap("USR2") do
+          begin
+            pid = Process.fork do
+              read_io.close
+              write_io.write(HireFire.configuration.dispatcher.running? ? "running" : "stopped")
+              write_io.close
+              exit!(0)
+            end
+          rescue => e
+            parent_error = "#{e.class}: #{e.message}"
+          ensure
+            done = true
+          end
+        end
+        Process.kill("USR2", Process.pid)
+        sleep(0.005) until done
+        write_io.close
+        child_output = read_io.read
+        read_io.close
+        parent_running = HireFire.configuration.dispatcher.running?
+        exit_status = pid ? Process.wait2(pid).last.exitstatus : nil
+        HireFire.reset
+        {
+          "parent_error" => parent_error,
+          "pid" => pid,
+          "child_output" => child_output,
+          "parent_running" => parent_running,
+          "exit_status" => exit_status
+        }
+      RUBY
+
+      assert_nil booted_worker["parent_error"]
+      assert_kind_of Integer, booted_worker["pid"]
+      assert_operator booted_worker["pid"], :>, 0
+      assert_equal "stopped", booted_worker["child_output"]
+      assert_equal true, booted_worker["parent_running"]
+      assert_equal 0, booted_worker["exit_status"]
+    ensure
+      server.stop
+    end
+  end
+
+  def test_daemon_inside_a_signal_handler_succeeds_when_unconfigured_and_when_booted
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+
+    unconfigured = ruby_child(<<~'RUBY')
+      require "hirefire-resource"
+      read_io, write_io = IO.pipe
+      pid = Process.fork do
+        read_io.close
+        done = false
+        Signal.trap("USR2") do
+          begin
+            result = Process.daemon(true, true)
+            write_io.write("ok:#{result}:#{HireFire.instance_variable_get(:@configuration).nil?}")
+          rescue => e
+            write_io.write("err:#{e.class}:#{e.message}")
+          ensure
+            write_io.close unless write_io.closed?
+            done = true
+          end
+        end
+        Process.kill("USR2", Process.pid)
+        sleep(0.005) until done
+        exit!(0)
+      end
+      write_io.close
+      output = read_io.read
+      read_io.close
+      Process.wait(pid)
+      output
+    RUBY
+
+    assert_equal "ok:0:true", unconfigured
+
+    server = FakeServer.new do |request|
+      if request.path == "/metrics/lease"
+        {status: 200, headers: {"HireFire-Lease-Granted" => "false"}}
+      else
+        {status: 200}
+      end
+    end
+    begin
+      booted = ruby_child(<<~'RUBY', {"HIREFIRE_TOKEN" => "test-token", "HIREFIRE_DATA_URL" => server.url, "DYNO" => "web.1"})
+        require "hirefire-resource"
+        HireFire.configuration.logger = Logger.new(File::NULL)
+        read_io, write_io = IO.pipe
+        pid = Process.fork do
+          read_io.close
+          HireFire.boot
+          done = false
+          outcome = nil
+          Signal.trap("USR2") do
+            begin
+              result = Process.daemon(true, true)
+              running = HireFire.configuration.dispatcher.running?
+              outcome = "ok:#{result}:#{running}"
+            rescue => e
+              outcome = "err:#{e.class}:#{e.message}"
+            ensure
+              done = true
+            end
+          end
+          Process.kill("USR2", Process.pid)
+          sleep(0.005) until done
+          HireFire.reset
+          write_io.write(outcome)
+          write_io.close
+          exit!(0)
+        end
+        write_io.close
+        output = read_io.read
+        read_io.close
+        Process.wait(pid)
+        output
+      RUBY
+
+      assert_equal "ok:0:true", booted
+    ensure
+      server.stop
+    end
+  end
+
+  def test_fork_and_daemon_hooks_tolerate_trap_context_thread_errors_and_nil_config_failures
+    handoff_lock = HireFire.const_get(:HANDOFF_LOCK)
+    config_lock = HireFire.const_get(:CONFIGURATION_LOCK)
+    trap_error = ThreadError.new("can't be called from trap context")
+
+    handoff_lock.stubs(:synchronize).raises(trap_error)
+    config_lock.stubs(:synchronize).raises(trap_error)
+
+    assert_nil HireFire.after_fork_in_child
+    assert_nil HireFire.after_fork_in_parent(4_000_000)
+    assert_nil HireFire.after_daemon(false)
+    assert_nil HireFire.instance_variable_get(:@configuration)
+
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    config = HireFire::Configuration.new
+    config.logger = NULL_LOGGER
+    HireFire.instance_variable_set(:@configuration, config)
+    session = activate_dispatcher_session(config)
+    dispatcher = config.dispatcher
+    dispatcher.instance_variable_get(:@mutex).stubs(:synchronize).raises(trap_error)
+    session.instance_variable_get(:@mutex).stubs(:synchronize).raises(trap_error)
+    config.instance_variable_get(:@mutex).stubs(:synchronize).raises(trap_error)
+    config.buffer.instance_variable_get(:@mutex).stubs(:synchronize).raises(trap_error)
+    session.stubs(:alive?).returns(true)
+
+    target = Object.new
+    target.define_singleton_method(:daemon) { |*_args| 0 }
+    target.singleton_class.prepend(HireFire.const_get(:ForkHook))
+    dispatcher.expects(:start).once.returns(true)
+    assert_equal 0, target.daemon(true, true)
+
+    dispatcher.unstub(:start)
+    dispatcher.expects(:start).once.returns(true)
+    HireFire.after_fork_in_child
+
+    dispatcher.unstub(:start)
+    Process.stubs(:kill).raises(Errno::EPERM)
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+      assert_equal [4_000_000], HireFire.instance_variable_get(:@handoffs)
+    ensure
+      handoff_lock.unstub(:synchronize)
+      config_lock.unstub(:synchronize)
+      dispatcher.instance_variable_get(:@mutex).unstub(:synchronize)
+      session.instance_variable_get(:@mutex).unstub(:synchronize)
+      config.instance_variable_get(:@mutex).unstub(:synchronize)
+      config.buffer.instance_variable_get(:@mutex).unstub(:synchronize)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+
+    HireFire.instance_variable_set(:@configuration, nil)
+    handoff_lock.stubs(:synchronize).raises(RuntimeError, "lock boom")
+    config_lock.stubs(:synchronize).raises(RuntimeError, "lock boom")
+    HireFire::Configuration.expects(:new).never
+
+    assert_nil HireFire.after_fork_in_child
+    assert_nil HireFire.after_fork_in_parent(4_000_000)
+    assert_nil HireFire.after_daemon(false)
+    assert_nil HireFire.after_daemon(true)
+  ensure
+    handoff_lock&.unstub(:synchronize)
+    config_lock&.unstub(:synchronize)
   end
 
   private

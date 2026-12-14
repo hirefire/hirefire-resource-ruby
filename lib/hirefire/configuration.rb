@@ -68,11 +68,11 @@ module HireFire
     end
 
     def buffer
-      @buffer || @mutex.synchronize { @buffer ||= Buffer.new }
+      @buffer || ForkGuard.synchronize(@mutex) { @buffer ||= Buffer.new }
     end
 
     def dispatcher
-      @dispatcher || @mutex.synchronize { @dispatcher ||= Dispatcher.new(self) }
+      @dispatcher || ForkGuard.synchronize(@mutex) { @dispatcher ||= Dispatcher.new(self) }
     end
 
     def requests
@@ -121,7 +121,7 @@ module HireFire
     end
 
     def reset_request_source
-      @mutex.synchronize do
+      ForkGuard.synchronize(@mutex) do
         @request_source = nil
         @request_source_generation += 1
       end
@@ -165,6 +165,7 @@ module HireFire
     end
 
     def reset_after_fork
+      @mutex = Mutex.new
       @requests&.reinit_after_fork
       @always_on_cpu = nil
       @always_on_http = nil

@@ -60,7 +60,7 @@ module HireFire
       end
 
       def halt(handoff: false)
-        @mutex.synchronize do
+        ForkGuard.synchronize(@mutex) do
           @live = false
           @handoff = handoff
           @wake.broadcast

@@ -16,7 +16,7 @@ module HireFire
     def start
       return false if healthy?
 
-      @mutex.synchronize do
+      ForkGuard.synchronize(@mutex) do
         forked = @pid && @pid != Process.pid
         @stopping = false if forked
         return false if @stopping || healthy?
@@ -38,7 +38,7 @@ module HireFire
     end
 
     def stop(flush: true)
-      session = @mutex.synchronize do
+      session = ForkGuard.synchronize(@mutex) do
         return false unless @session&.live?
 
         @stopping = true
@@ -64,7 +64,7 @@ module HireFire
 
         true
       ensure
-        @mutex.synchronize do
+        ForkGuard.synchronize(@mutex) do
           @configuration.reset_request_source
           @stopping = false
         end
@@ -72,19 +72,19 @@ module HireFire
     end
 
     def running?
-      @mutex.synchronize { healthy? }
+      ForkGuard.synchronize(@mutex) { healthy? }
     end
 
     def live?
-      @mutex.synchronize { !!@session&.live? }
+      ForkGuard.synchronize(@mutex) { !!@session&.live? }
     end
 
     def active_for_fork?
-      @mutex.synchronize { !!@session&.live? || @stopping }
+      ForkGuard.synchronize(@mutex) { !!@session&.live? || @stopping }
     end
 
     def abandon_inherited_state!
-      @mutex.synchronize do
+      ForkGuard.synchronize(@mutex) do
         @session&.halt
         @session = nil
         @retired = nil

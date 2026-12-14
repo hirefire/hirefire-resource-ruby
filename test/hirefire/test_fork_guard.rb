@@ -168,6 +168,38 @@ class HireFire::ForkGuardTest < Minitest::Test
     Signal.trap("USR2", previous || "DEFAULT")
   end
 
+  def test_synchronize_holds_the_lock_normally_and_yields_without_it_in_trap_context
+    mutex = Mutex.new
+    assert_equal true, HireFire::ForkGuard.synchronize(mutex) { mutex.owned? }
+    refute mutex.locked?
+
+    held = nil
+    previous = Signal.trap("USR2") { held = HireFire::ForkGuard.synchronize(mutex) { mutex.owned? } }
+
+    Process.kill("USR2", Process.pid)
+    wait_until(5) { !held.nil? }
+
+    assert_equal false, held
+    refute mutex.locked?
+  ensure
+    Signal.trap("USR2", previous || "DEFAULT")
+  end
+
+  def test_synchronize_reraises_thread_error_raised_inside_the_block_without_running_twice
+    mutex = Mutex.new
+    runs = 0
+
+    assert_raises(ThreadError) do
+      HireFire::ForkGuard.synchronize(mutex) do
+        runs += 1
+        raise ThreadError, "from the block"
+      end
+    end
+
+    assert_equal 1, runs
+    refute mutex.locked?
+  end
+
   private
 
   def lock

@@ -12,11 +12,15 @@ module HireFire
       ACTIVE
     end
 
-    def hold
+    def hold(&block)
       return yield if !active? || LOCK.owned?
 
+      synchronize(LOCK, &block)
+    end
+
+    def synchronize(mutex)
       entered = false
-      LOCK.synchronize do
+      mutex.synchronize do
         entered = true
         yield
       end

@@ -40,7 +40,7 @@ module HireFire
     end
 
     def discard
-      @mutex.synchronize { @metrics = {} }
+      ForkGuard.synchronize(@mutex) { @metrics = {} }
     end
 
     def reinit_after_fork

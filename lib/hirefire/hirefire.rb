@@ -32,10 +32,10 @@ module HireFire
   end
 
   def after_fork_in_child
-    config, handing_off = HANDOFF_LOCK.synchronize do
+    config, handing_off = ForkGuard.synchronize(HANDOFF_LOCK) do
       was_handing_off = !@handoffs.nil?
       @handoffs = @handoff_watch = nil
-      [CONFIGURATION_LOCK.synchronize { @configuration }, was_handing_off]
+      [ForkGuard.synchronize(CONFIGURATION_LOCK) { @configuration }, was_handing_off]
     end
     unless config
       Plan.reinit_macros_after_fork(nil)
@@ -48,16 +48,16 @@ module HireFire
       config.dispatcher.abandon_inherited_state!
     end
   rescue => e
-    Log.safe(config.logger, :error, "[HireFire] After-fork restart failed: #{Log.format_error(e)}")
+    Log.safe(config&.logger, :error, "[HireFire] After-fork restart failed: #{Log.format_error(e)}")
   end
 
   def after_fork_in_parent(child)
-    config = CONFIGURATION_LOCK.synchronize { @configuration }
+    config = ForkGuard.synchronize(CONFIGURATION_LOCK) { @configuration }
     return unless config && prefork_web_handoff?(config)
     return if forked_for_a_job?
 
-    HANDOFF_LOCK.synchronize do
-      current = CONFIGURATION_LOCK.synchronize { @configuration }
+    ForkGuard.synchronize(HANDOFF_LOCK) do
+      current = ForkGuard.synchronize(CONFIGURATION_LOCK) { @configuration }
       return unless current.equal?(config) && prefork_web_handoff?(current)
       return unless !@handoffs.nil? || current.dispatcher_live?
 
@@ -73,18 +73,22 @@ module HireFire
       @handoff_watch ||= watch_handoffs(current)
     end
   rescue => e
-    Log.safe(config.logger, :error, "[HireFire] After-fork parent stop failed: #{Log.format_error(e)}")
+    Log.safe(config&.logger, :error, "[HireFire] After-fork parent stop failed: #{Log.format_error(e)}")
   end
 
   def after_daemon(restart)
-    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
+    config = ForkGuard.synchronize(HANDOFF_LOCK) do
+      @handoffs = @handoff_watch = nil
+      ForkGuard.synchronize(CONFIGURATION_LOCK) { @configuration }
+    end
     if restart
-      configuration.dispatcher.start
-    elsif @configuration
-      @configuration.dispatcher.abandon_inherited_state!
+      config ||= configuration
+      config.dispatcher.start
+    elsif config
+      config.dispatcher.abandon_inherited_state!
     end
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-daemon restart failed: #{Log.format_error(e)}")
+    Log.safe(config&.logger, :error, "[HireFire] After-daemon restart failed: #{Log.format_error(e)}")
   end
 
   module ForkHook

@@ -74,7 +74,11 @@ class HireFire::LogTest < Minitest::Test
       "redis://:secret@host/0?password=other#x" => "redis://***@host/0",
       "redis://:pa?ss#wo@host/0" => "redis://***",
       "postgres://db.example/app?password=secret" => "postgres://db.example/app",
-      "redis://host\n:6379" => 'redis://host\n:6379'
+      "redis://host\n:6379" => 'redis://host\n:6379',
+      "redis://user:my secret@host:6379/0" => "redis://***@host:6379/0",
+      "redis://user:p\nSECRET@host:6379/0" => "redis://***@host:6379/0",
+      "redis://user:my secret@host:6379/0?token=a b#frag" => "redis://***@host:6379/0",
+      "redis://user:pa?ss word@host:6379/0" => "redis://***"
     }.each do |url, expected|
       assert_equal expected, HireFire::Log.address(url)
     end

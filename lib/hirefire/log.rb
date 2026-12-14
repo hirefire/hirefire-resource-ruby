@@ -58,7 +58,7 @@ module HireFire
     end
 
     def address(url)
-      clean(url.to_s)[/\A[^?#]*/]
+      one_line(hide_url(utf8(url.to_s)))[/\A[^?#]*/]
     end
 
     def safe(logger, level, message)
@@ -74,19 +74,21 @@ module HireFire
     end
 
     def hide(text)
-      text.gsub(/\S+/) do |run|
-        start = run.index("://")
-        next run unless start
+      text.gsub(/\S+/) { |run| hide_url(run) }
+    end
 
-        rest = start + 3
-        query = run.index(/[?#]/, rest)
-        stop = query || run.size
-        next "#{run[0, rest]}***" if run.index("@", stop)
+    def hide_url(run)
+      start = run.index("://")
+      return run unless start
 
-        at = run.rindex("@")
-        head = (at && at >= rest) ? "#{run[0, rest]}***#{run[at...stop]}" : run[0, stop]
-        query ? "#{head}#{run[query]}***" : head
-      end
+      rest = start + 3
+      query = run.index(/[?#]/, rest)
+      stop = query || run.size
+      return "#{run[0, rest]}***" if run.index("@", stop)
+
+      at = run.rindex("@")
+      head = (at && at >= rest) ? "#{run[0, rest]}***#{run[at...stop]}" : run[0, stop]
+      query ? "#{head}#{run[query]}***" : head
     end
 
     def type_name(error)

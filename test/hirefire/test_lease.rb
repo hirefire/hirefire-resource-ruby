@@ -31,14 +31,14 @@ class HireFire::LeaseTest < Minitest::Test
          body: {trace: true, job_queues: [{"name" => "worker", "strategy" => "jql"}]}.to_json}
       )
 
-    assert_equal true, request_at(0)
+    assert_equal :ok, request_at(0)
     assert_nil request_at(1)
     assert_requested req, times: 1
     assert lease.granted?
     assert lease.trace?
     assert_equal 1, lease.job_queues.size
 
-    request_at(15) { flunk "a denied response must not ask" }
+    assert_equal :ok, request_at(15) { flunk "a denied response must not ask" }
     refute lease.granted?
     assert_equal false, lease.trace?
     assert_empty lease.job_queues
@@ -59,12 +59,12 @@ class HireFire::LeaseTest < Minitest::Test
       {status: 401, headers: {"HireFire-Sample-Frequency" => "99", "HireFire-Lease-TTL" => "99"}}
     )
 
-    request_at(0)
+    assert_equal :ok, request_at(0)
     assert lease.granted?
     assert lease.trace?
     refute_empty lease.job_queues
 
-    request_at(5)
+    assert_equal :unauthorized, request_at(5)
     refute lease.granted?
     assert_equal false, lease.trace?
     assert_empty lease.job_queues
@@ -235,7 +235,7 @@ class HireFire::LeaseTest < Minitest::Test
       }
     end
 
-    refute target.request_if_due(hold: ->(_) { true })
+    assert_nil target.request_if_due(hold: ->(_) { true })
     refute target.granted?
     assert_empty target.job_queues
     assert_equal 15, target.sample_frequency
@@ -271,7 +271,7 @@ class HireFire::LeaseTest < Minitest::Test
     stale = Thread.new { target.request_if_due(hold: ->(_) { true }) }
     Timeout.timeout(5) { entered.pop }
     target.demote!
-    assert target.request_if_due(hold: ->(_) { true })
+    assert_equal :ok, target.request_if_due(hold: ->(_) { true })
     assert target.granted?
 
     release << true
@@ -281,6 +281,17 @@ class HireFire::LeaseTest < Minitest::Test
   ensure
     release << true
     stale&.join(1)
+  end
+
+  def test_demote_discards_inflight_unauthorized_response
+    target = lease
+    stub_request(:post, LEASE_URL).to_return do |_request|
+      target.demote!
+      {status: 401}
+    end
+
+    assert_nil target.request_if_due(hold: ->(_) { true })
+    refute target.granted?
   end
 
   def test_grant_body_parsing_normalization_and_trace

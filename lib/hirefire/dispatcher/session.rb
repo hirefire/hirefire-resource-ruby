@@ -91,7 +91,10 @@ module HireFire
       def renew
         return release_overdue_round if round_overdue?
 
-        @lease_failures.recovered if @lease.request_if_due(hold: @sampler.method(:can_sample?))
+        case @lease.request_if_due(hold: @sampler.method(:can_sample?))
+        when :ok then @lease_failures.recovered
+        when :unauthorized then @lease_failures.reset
+        end
       rescue => e
         @lease_failures.failed(e)
       end

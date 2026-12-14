@@ -56,17 +56,19 @@ module HireFire
 
     def request_if_due(hold:)
       epoch = reserve or return
-      response = fetch(epoch) or return
+      response = fetch(epoch)
+      return response unless response.is_a?(Client::Response)
+
       granted = response["HireFire-Lease-Granted"] == "true"
       grant = granted ? parse_grant_body(response.body) : empty_grant_body
       held = !granted || hold.call(grant.job_queues)
 
       @mutex.synchronize do
-        next false if @epoch != epoch
+        next if @epoch != epoch
 
         apply_cadence(response)
         held ? apply_grant(granted, grant) : drop_grant
-        true
+        :ok
       end
     end
 
@@ -95,8 +97,10 @@ module HireFire
       end
       return response if response.ok?
 
-      revoke(epoch)
-      raise Errors::RequestError, "Lease request failed with #{response.status} status." unless response.unauthorized?
+      current = revoke(epoch)
+      return (:unauthorized if current) if response.unauthorized?
+
+      raise Errors::RequestError, "Lease request failed with #{response.status} status."
     end
 
     def revoke(epoch)

@@ -553,6 +553,26 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     (1000..1050).each { |second| Timecop.freeze(Time.at(second)) { session.renew } }
     assert_equal 1, @log.string.scan("Lease request error").size
     assert_equal 1, @log.string.scan("Lease request recovered after 2 failed attempts.").size
+
+    @session = nil
+    @log = capture_logs
+    statuses = [500, 500, 401, 200]
+    stub_request(:post, "https://data.hirefire.io/metrics/lease").to_return do |_request|
+      {status: statuses.shift || 200, headers: {"HireFire-Lease-Granted" => "false"}}
+    end
+    [2000, 2015, 2030, 2045].each { |second| Timecop.freeze(Time.at(second)) { session.renew } }
+    assert_equal 1, @log.string.scan("Lease request error").size
+    refute_includes @log.string, "Lease request recovered"
+
+    @session = nil
+    @log = capture_logs
+    statuses = [500, 401, 500]
+    stub_request(:post, "https://data.hirefire.io/metrics/lease").to_return do |_request|
+      {status: statuses.shift || 200, headers: {"HireFire-Lease-Granted" => "false"}}
+    end
+    [3000, 3015, 3030].each { |second| Timecop.freeze(Time.at(second)) { session.renew } }
+    assert_equal 2, @log.string.scan("Lease request error").size
+    refute_includes @log.string, "failed attempts in a row"
   end
 
   def test_halted_session_stops_sampling_mid_round_and_overdue_round_releases_lease

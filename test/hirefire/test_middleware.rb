@@ -173,7 +173,52 @@ class HireFire::MiddlewareTest < Minitest::Test
     end
   end
 
+  def test_inactive_middleware_skips_slot_tracking_body_proxy_and_measured_flag
+    open_untils = []
+    expected = [200, {}, ["Hello"]]
+    app = proc do |_|
+      open_untils << HireFire.configuration.instance_variable_get(:@requests)&.open_until
+      expected
+    end
+    middleware = HireFire::Middleware.new(app)
+
+    Timecop.freeze(Time.at(1_700_000_001)) do
+      env = single_threaded_env.merge("HTTP_X_REQUEST_START" => "1700000000000")
+      result = middleware.call(env)
+      assert_same expected, result
+      refute env.key?(HireFire::Middleware::MEASURED)
+      assert_equal [nil], open_untils
+      assert_nil HireFire.configuration.instance_variable_get(:@requests)
+
+      ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+      ENV["DYNO"] = "run.4821"
+      open_untils.clear
+      one_off_env = single_threaded_env.merge("HTTP_X_REQUEST_START" => "1700000000000")
+      one_off_result = middleware.call(one_off_env)
+      assert_same expected, one_off_result
+      refute one_off_env.key?(HireFire::Middleware::MEASURED)
+      assert_equal [nil], open_untils
+      assert_nil HireFire.configuration.instance_variable_get(:@requests)
+
+      HireFire.reset
+      ENV.delete("HIREFIRE_TOKEN")
+      ENV.delete("DYNO")
+      HireFire.configure { |config| config.log_queue_metrics = true }
+      open_untils.clear
+      log_env = single_threaded_env.merge("HTTP_X_REQUEST_START" => "1700000000000")
+      nested = HireFire::Middleware.new(middleware)
+      result = nil
+      output, = capture_io { result = nested.call(log_env) }
+      assert_same expected, result
+      assert_equal true, log_env[HireFire::Middleware::MEASURED]
+      assert_equal ["[hirefire:router] queue=1000ms"], output.lines.map(&:chomp)
+      assert_equal [nil], open_untils
+      assert_nil HireFire.configuration.instance_variable_get(:@requests)
+    end
+  end
+
   def test_slot_tracking_during_app_body_streaming_to_ary_double_close_and_to_path
+    enable_web_sampling
     open_untils = []
     inner = ["ok"]
     inner.define_singleton_method(:close) { open_untils << HireFire.configuration.requests.open_until }
@@ -210,6 +255,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   end
 
   def test_slot_tracking_double_close_nested_middleware_and_unknown_capacity
+    enable_web_sampling
     _, _, first = @middleware.call(two_thread_env)
     @middleware.call(two_thread_env)
     first.close
@@ -235,6 +281,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   end
 
   def test_slot_released_on_throw_raise_non_rack_tuple_or_missing_body_proxy
+    enable_web_sampling
     catch(:halt) { HireFire::Middleware.new(proc { |_| throw :halt }).call(single_threaded_env) }
     assert_nil HireFire.configuration.requests.open_until
 

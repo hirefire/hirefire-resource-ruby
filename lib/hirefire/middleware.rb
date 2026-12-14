@@ -12,12 +12,21 @@ module HireFire
     def call(env)
       return @app.call(env) if env[MEASURED]
 
+      configuration = HireFire.configuration
+      sampling = configuration.samples_requests?
+      return @app.call(env) unless sampling || configuration.log_queue_metrics
+
       env[MEASURED] = true
-      requests = HireFire.configuration.requests
+      unless sampling
+        process_request_queue_time(env, configuration, sampling: false)
+        return @app.call(env)
+      end
+
+      requests = configuration.requests
       requests.start(Requests.capacity(env))
       held = false
       begin
-        process_request_queue_time(env)
+        process_request_queue_time(env, configuration, sampling: true)
         response = @app.call(env)
         return response unless held_until_closed?(response)
 
@@ -37,19 +46,16 @@ module HireFire
         response[0].to_i != -1 && !response[2].nil?
     end
 
-    def process_request_queue_time(env)
-      configuration = HireFire.configuration
-      return unless configuration.log_queue_metrics || configuration.samples_requests?
-
+    def process_request_queue_time(env, configuration, sampling:)
       request_start = present_header(env["HTTP_X_REQUEST_START"]) ||
         present_header(env["HTTP_X_QUEUE_START"])
       request_queue_time = calculate_request_queue_time(request_start)
       return unless request_queue_time
 
       log_request_queue_time(request_queue_time) if configuration.log_queue_metrics
-      configuration.sample_request_queue_time(request_queue_time)
+      configuration.sample_request_queue_time(request_queue_time) if sampling
     rescue => e
-      HireFire.configuration.once.log(:error, :middleware_error, e.class) do
+      configuration.once.log(:error, :middleware_error, e.class) do
         "[HireFire] Middleware error: #{Log.format_error(e)}"
       end
     end

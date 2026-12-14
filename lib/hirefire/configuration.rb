@@ -87,6 +87,14 @@ module HireFire
       !!@dispatcher&.running?
     end
 
+    def dispatcher_live?
+      !!@dispatcher&.live?
+    end
+
+    def dispatcher_active_for_fork?
+      !!@dispatcher&.active_for_fork?
+    end
+
     def http_name
       soft_identity
     end

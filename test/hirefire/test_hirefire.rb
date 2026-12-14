@@ -201,6 +201,7 @@ class HireFireTest < Minitest::Test
   def test_after_fork_in_child_starts_when_token_present
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     HireFire::Dispatcher.any_instance.expects(:start).once
 
     HireFire.after_fork_in_child
@@ -208,6 +209,7 @@ class HireFireTest < Minitest::Test
 
   def test_after_fork_in_child_web_without_token_abandons_inherited_state
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     assert HireFire.configuration.prefork_web_handoff?
     HireFire::Dispatcher.any_instance.expects(:start).never
     HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).once
@@ -219,6 +221,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "run.1"
     ENV["RENDER_SERVICE_TYPE"] = "web"
+    activate_dispatcher_session
     assert HireFire.configuration.prefork_web_handoff?
     assert HireFire::Identity.one_off?
     HireFire::Dispatcher.any_instance.expects(:start).never
@@ -230,6 +233,7 @@ class HireFireTest < Minitest::Test
   def test_after_fork_in_child_job_only_abandons_inherited_state
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "worker.1"
+    activate_dispatcher_session
     refute HireFire.configuration.prefork_web_handoff?
     HireFire::Dispatcher.any_instance.expects(:start).never
     HireFire::Dispatcher.any_instance.expects(:abandon_inherited_state!).once
@@ -241,6 +245,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     log = capture_logs
+    activate_dispatcher_session
     HireFire::Dispatcher.any_instance.stubs(:start).raises(RuntimeError, "spawn failed")
 
     HireFire.after_fork_in_child
@@ -286,6 +291,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     log = capture_logs
+    activate_dispatcher_session
     Process.stubs(:kill).raises(RuntimeError, "kill boom")
 
     with_tick(0.01) do
@@ -303,6 +309,7 @@ class HireFireTest < Minitest::Test
   def test_daemonizing_ends_the_wait_for_the_children_of_the_process_it_replaced
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
     HireFire::Dispatcher.any_instance.expects(:start).never
 
@@ -317,6 +324,7 @@ class HireFireTest < Minitest::Test
 
   def test_a_web_parent_without_a_token_does_not_watch_its_children
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
 
     with_tick(0.01) do
@@ -332,6 +340,7 @@ class HireFireTest < Minitest::Test
   def test_the_watch_for_the_children_is_marked_fork_safe_as_the_loop_threads_are
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
     HireFire::Dispatcher.any_instance.expects(:start).never
 
@@ -349,6 +358,7 @@ class HireFireTest < Minitest::Test
   def test_a_child_this_process_may_not_signal_counts_as_alive
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
     HireFire::Dispatcher.any_instance.expects(:start).never
 
@@ -365,6 +375,7 @@ class HireFireTest < Minitest::Test
   def test_reset_fences_an_earlier_handoff_watch_from_interfering_with_a_later_one
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
     HireFire::Dispatcher.any_instance.expects(:start).never
     entered = Queue.new
@@ -386,6 +397,7 @@ class HireFireTest < Minitest::Test
       Timeout.timeout(5) { entered.pop }
 
       HireFire.reset
+      activate_dispatcher_session
       HireFire.after_fork_in_parent(4_000_001)
       new_watch = HireFire.instance_variable_get(:@handoff_watch)
       refute_same old_watch, new_watch
@@ -425,6 +437,7 @@ class HireFireTest < Minitest::Test
 
     with_tick(0.01) do
       old_config = HireFire.configuration
+      activate_dispatcher_session(old_config)
       HireFire.after_fork_in_parent(4_000_000)
       watch = HireFire.instance_variable_get(:@handoff_watch)
       Timeout.timeout(5) { entered.pop }
@@ -537,6 +550,7 @@ class HireFireTest < Minitest::Test
   def test_a_forked_child_does_not_keep_waiting_for_the_children_its_parent_waited_for
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
+    activate_dispatcher_session
     Process.stubs(:kill).raises(Errno::EPERM)
     HireFire::Dispatcher.any_instance.stubs(:start)
 
@@ -554,6 +568,7 @@ class HireFireTest < Minitest::Test
     ENV["DYNO"] = "web.1"
     flush_args = []
     config = HireFire.configuration
+    activate_dispatcher_session(config)
     config.define_singleton_method(:stop_dispatcher) do |flush: true|
       flush_args << flush
     end
@@ -570,6 +585,7 @@ class HireFireTest < Minitest::Test
 
   def test_after_fork_in_parent_is_noop_for_job_only_process
     ENV["DYNO"] = "worker.1"
+    activate_dispatcher_session
     refute HireFire.configuration.prefork_web_handoff?
 
     called = false
@@ -585,6 +601,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "run.1"
     ENV["RENDER_SERVICE_TYPE"] = "web"
+    activate_dispatcher_session
     assert HireFire.configuration.prefork_web_handoff?
     assert HireFire::Identity.one_off?
     Process.stubs(:kill).raises(Errno::EPERM)
@@ -610,9 +627,11 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     Process.stubs(:kill).raises(Errno::EPERM)
-    HireFire.configuration
+    activate_dispatcher_session
+    checked = false
 
     HireFire.define_singleton_method(:forked_for_a_job?) do
+      checked = true
       HireFire.reset
       HireFire::Configuration.expects(:new).never
       false
@@ -621,6 +640,7 @@ class HireFireTest < Minitest::Test
     with_tick(0.01) do
       HireFire.after_fork_in_parent(4_000_000)
 
+      assert checked
       assert_nil HireFire.instance_variable_get(:@configuration)
       assert_nil HireFire.instance_variable_get(:@handoff_watch)
       assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
@@ -636,10 +656,13 @@ class HireFireTest < Minitest::Test
     ENV["DYNO"] = "web.1"
     Process.stubs(:kill).raises(Errno::EPERM)
     config = HireFire.configuration
+    activate_dispatcher_session(config)
     called = false
+    checked = false
     config.define_singleton_method(:stop_dispatcher) { |**_| called = true }
 
     HireFire.define_singleton_method(:forked_for_a_job?) do
+      checked = true
       config.mark_http_active!
       false
     end
@@ -647,6 +670,7 @@ class HireFireTest < Minitest::Test
     with_tick(0.01) do
       HireFire.after_fork_in_parent(4_000_000)
 
+      assert checked
       refute called, "parent must not stop_dispatcher after HTTP became active before acquiring HANDOFF_LOCK"
       assert_nil HireFire.instance_variable_get(:@handoff_watch)
       assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
@@ -661,6 +685,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"
     log = capture_logs
+    activate_dispatcher_session
     HireFire.configuration.define_singleton_method(:stop_dispatcher) do |flush: true|
       raise "kaboom"
     end
@@ -668,6 +693,7 @@ class HireFireTest < Minitest::Test
     HireFire.after_fork_in_parent(Process.pid)
 
     assert_includes log.string, "[HireFire] After-fork parent stop failed: RuntimeError: kaboom"
+    assert_nil HireFire.instance_variable_get(:@handoffs)
   ensure
     HireFire.instance_variable_set(:@configuration, nil)
   end
@@ -912,6 +938,213 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_multi_worker_prefork_starts_every_child_and_keeps_parent_stopped_until_all_exit
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+
+    with_tick(0.01) do
+      hold1, release1 = IO.pipe
+      hold2, release2 = IO.pipe
+      read1, write1 = IO.pipe
+      read2, write2 = IO.pipe
+
+      pid1 = Process.fork do
+        read1.close
+        release1.close
+        hold2.close
+        release2.close
+        read2.close
+        write2.close
+        begin
+          write1.write(HireFire.configuration.dispatcher.running? ? "running" : "stopped")
+          write1.close
+          hold1.read
+        ensure
+          write1.close unless write1.closed?
+          hold1.close unless hold1.closed?
+          exit!(0)
+        end
+      end
+      write1.close
+      hold1.close
+      assert_equal "running", Timeout.timeout(5) { read1.read }
+      refute HireFire.configuration.dispatcher.running?
+
+      pid2 = Process.fork do
+        read2.close
+        release2.close
+        read1.close
+        release1.close
+        begin
+          write2.write(HireFire.configuration.dispatcher.running? ? "running" : "stopped")
+          write2.close
+          hold2.read
+        ensure
+          write2.close unless write2.closed?
+          hold2.close unless hold2.closed?
+          exit!(0)
+        end
+      end
+      write2.close
+      hold2.close
+      assert_equal "running", Timeout.timeout(5) { read2.read }
+      refute HireFire.configuration.dispatcher.running?
+
+      release1.close
+      Process.wait(pid1)
+      pid1 = nil
+      sleep(0.05)
+      refute HireFire.configuration.dispatcher.running?, "parent resumed while worker 2 was still alive"
+
+      release2.close
+      Process.wait(pid2)
+      pid2 = nil
+      wait_until { HireFire.configuration.dispatcher.running? }
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    ensure
+      [hold1, release1, hold2, release2, read1, write1, read2, write2].each do |io|
+        io&.close unless io&.closed?
+      end
+      reap_child(pid1)
+      reap_child(pid2)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
+  def test_unbooted_web_process_fork_does_not_allocate_configuration_or_start_dispatcher
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    ENV["RENDER_SERVICE_NAME"] = "web"
+    assert_nil HireFire.instance_variable_get(:@configuration)
+
+    read_io, write_io = IO.pipe
+    pid = Process.fork do
+      read_io.close
+      begin
+        config = HireFire.instance_variable_get(:@configuration)
+        write_io.write(config.nil? ? "unallocated" : "allocated:#{config.dispatcher_running?}")
+      ensure
+        write_io.close
+        exit!(0)
+      end
+    end
+    write_io.close
+    child_state = Timeout.timeout(5) { read_io.read }
+    Process.wait(pid)
+    pid = nil
+
+    assert_equal "unallocated", child_state
+    assert_nil HireFire.instance_variable_get(:@configuration)
+    assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
+    HireFire.reset
+    wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+  end
+
+  def test_configured_but_unbooted_web_process_fork_does_not_start_dispatcher_or_handoff
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    ENV["RENDER_SERVICE_NAME"] = "web"
+    HireFire.configuration.logger = Logger.new(StringIO.new)
+    refute HireFire.configuration.dispatcher_running?
+
+    read_io, write_io = IO.pipe
+    pid = Process.fork do
+      read_io.close
+      begin
+        write_io.write(HireFire.configuration.dispatcher_running? ? "running" : "stopped")
+      ensure
+        write_io.close
+        exit!(0)
+      end
+    end
+    write_io.close
+    child_state = Timeout.timeout(5) { read_io.read }
+    Process.wait(pid)
+    pid = nil
+
+    assert_equal "stopped", child_state
+    refute HireFire.configuration.dispatcher_running?
+    assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
+    HireFire.reset
+    wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+  end
+
+  def test_fork_after_reset_does_not_resurrect_dispatcher_or_handoff
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+    HireFire.reset
+    assert_nil HireFire.instance_variable_get(:@configuration)
+
+    read_io, write_io = IO.pipe
+    pid = Process.fork do
+      read_io.close
+      begin
+        config = HireFire.instance_variable_get(:@configuration)
+        write_io.write(config.nil? ? "unallocated" : "allocated:#{config.dispatcher_running?}")
+      ensure
+        write_io.close
+        exit!(0)
+      end
+    end
+    write_io.close
+    child_state = Timeout.timeout(5) { read_io.read }
+    Process.wait(pid)
+    pid = nil
+
+    assert_equal "unallocated", child_state
+    assert_nil HireFire.instance_variable_get(:@configuration)
+    assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
+    HireFire.reset
+    wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+  end
+
+  def test_fork_after_stop_dispatcher_does_not_resurrect_dispatcher_or_handoff
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    boot_web_process
+    HireFire.configuration.stop_dispatcher
+    refute HireFire.configuration.dispatcher_running?
+
+    read_io, write_io = IO.pipe
+    pid = Process.fork do
+      read_io.close
+      begin
+        write_io.write(HireFire.configuration.dispatcher_running? ? "running" : "stopped")
+      ensure
+        write_io.close
+        exit!(0)
+      end
+    end
+    write_io.close
+    child_state = Timeout.timeout(5) { read_io.read }
+    Process.wait(pid)
+    pid = nil
+
+    assert_equal "stopped", child_state
+    refute HireFire.configuration.dispatcher_running?
+    assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+  ensure
+    read_io&.close unless read_io&.closed?
+    write_io&.close unless write_io&.closed?
+    reap_child(pid)
+    HireFire.reset
+    wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+  end
+
   def test_the_wait_for_the_children_pauses_one_tick_between_two_looks
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     boot_web_process
@@ -1034,6 +1267,16 @@ class HireFireTest < Minitest::Test
   end
 
   private
+
+  def activate_dispatcher_session(config = HireFire.configuration)
+    dispatcher = config.dispatcher
+    session = HireFire::Dispatcher::Session.new(config)
+    session.define_singleton_method(:join) { |_timeout| true }
+    session.define_singleton_method(:flush) { nil }
+    dispatcher.instance_variable_set(:@session, session)
+    dispatcher.instance_variable_set(:@pid, Process.pid)
+    session
+  end
 
   def boot_web_process
     ENV["HIREFIRE_TOKEN"] = "test-token-value"

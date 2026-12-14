@@ -32,31 +32,48 @@ module HireFire
   end
 
   def after_fork_in_child
-    HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
-    if prefork_web_handoff?(configuration) && !forked_for_a_job?
-      configuration.dispatcher.start
+    config, handing_off = HANDOFF_LOCK.synchronize do
+      was_handing_off = !@handoffs.nil?
+      @handoffs = @handoff_watch = nil
+      [CONFIGURATION_LOCK.synchronize { @configuration }, was_handing_off]
+    end
+    unless config
+      Plan.reinit_macros_after_fork(nil)
+      return
+    end
+
+    if prefork_web_handoff?(config) && (handing_off || config.dispatcher_active_for_fork?) && !forked_for_a_job?
+      config.dispatcher.start
     else
-      configuration.dispatcher.abandon_inherited_state!
+      config.dispatcher.abandon_inherited_state!
     end
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-fork restart failed: #{Log.format_error(e)}")
+    Log.safe(config.logger, :error, "[HireFire] After-fork restart failed: #{Log.format_error(e)}")
   end
 
   def after_fork_in_parent(child)
-    config = configuration
-    return unless prefork_web_handoff?(config)
+    config = CONFIGURATION_LOCK.synchronize { @configuration }
+    return unless config && prefork_web_handoff?(config)
     return if forked_for_a_job?
 
     HANDOFF_LOCK.synchronize do
       current = CONFIGURATION_LOCK.synchronize { @configuration }
       return unless current.equal?(config) && prefork_web_handoff?(current)
+      return unless !@handoffs.nil? || current.dispatcher_live?
 
-      current.stop_dispatcher(flush: false)
-      (@handoffs ||= []) << child
-      @handoff_watch ||= watch_handoffs
+      created = @handoffs.nil?
+      @handoffs ||= []
+      begin
+        current.stop_dispatcher(flush: false)
+      rescue
+        @handoffs = nil if created
+        raise
+      end
+      @handoffs << child
+      @handoff_watch ||= watch_handoffs(current)
     end
   rescue => e
-    Log.safe(configuration.logger, :error, "[HireFire] After-fork parent stop failed: #{Log.format_error(e)}")
+    Log.safe(config.logger, :error, "[HireFire] After-fork parent stop failed: #{Log.format_error(e)}")
   end
 
   def after_daemon(restart)
@@ -107,28 +124,29 @@ module HireFire
     caller_locations.any? { |location| JOB_FORKERS.match?(location.absolute_path.to_s) }
   end
 
-  def watch_handoffs
+  def watch_handoffs(config)
     thread = Thread.new do
-      sleep(Dispatcher::Session::TICK) until handoffs_settled?
+      sleep(Dispatcher::Session::TICK) until handoffs_settled?(config)
     rescue => e
       HANDOFF_LOCK.synchronize do
-        @handoffs = @handoff_watch = nil if @handoff_watch.equal?(Thread.current)
+        @handoff_watch = nil if @handoff_watch.equal?(Thread.current)
       end
-      Log.safe(configuration.logger, :error, "[HireFire] After-fork resume failed: #{Log.format_error(e)}")
+      Log.safe(config.logger, :error, "[HireFire] After-fork resume failed: #{Log.format_error(e)}")
     end
     thread.name = "hirefire-handoff"
     thread.thread_variable_set(:fork_safe, true)
     thread
   end
 
-  def handoffs_settled?
+  def handoffs_settled?(config)
     HANDOFF_LOCK.synchronize do
       return true unless @handoff_watch.equal?(Thread.current)
 
-      if @handoffs && !configuration.dispatcher.running?
+      current = CONFIGURATION_LOCK.synchronize { @configuration }
+      if @handoffs && current.equal?(config) && !current.dispatcher_running?
         return false if @handoffs.keep_if { |child| process_alive?(child) }.any?
 
-        start_if_token
+        start_if_token(current)
       end
       @handoffs = @handoff_watch = nil
       true
@@ -144,11 +162,11 @@ module HireFire
     true
   end
 
-  def start_if_token
-    return unless configuration.token
+  def start_if_token(config = configuration)
+    return unless config.token
     return if Identity.one_off?
 
-    configuration.dispatcher.start
+    config.dispatcher.start
   end
 end
 

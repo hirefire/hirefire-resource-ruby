@@ -75,6 +75,14 @@ module HireFire
       @mutex.synchronize { healthy? }
     end
 
+    def live?
+      @mutex.synchronize { !!@session&.live? }
+    end
+
+    def active_for_fork?
+      @mutex.synchronize { !!@session&.live? || @stopping }
+    end
+
     def abandon_inherited_state!
       @mutex.synchronize do
         @session&.halt

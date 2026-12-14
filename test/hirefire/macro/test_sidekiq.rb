@@ -347,6 +347,9 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_in_delta 300, HireFire::Macro::Sidekiq.latency, LATENCY_DELTA
     assert_in_delta 400, HireFire::Macro::Sidekiq.latency(:critical), LATENCY_DELTA
     assert_in_delta HireFire::Macro::Sidekiq.job_queue_latency(:default), HireFire::Macro::Sidekiq.latency, LATENCY_DELTA
+    assert_in_delta 100, HireFire::Macro::Sidekiq.latency(skip_scheduled: true), LATENCY_DELTA
+    assert_equal 0.0, HireFire::Macro::Sidekiq.latency(:critical, skip_retries: true)
+    assert_raises(ArgumentError) { HireFire::Macro::Sidekiq.latency(unknown: true) }
   end
 
   def test_job_queue_size_without_jobs

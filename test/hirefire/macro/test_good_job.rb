@@ -368,6 +368,9 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     assert_equal macro.job_queue_size(:default), macro.queue(:default)
     assert_equal macro.job_queue_size(:mailer), macro.queue("mailer")
     assert_equal macro.job_queue_size(:default, :other), macro.queue(:default, :other)
+    assert_equal 2, macro.queue(skip_working: true)
+    assert_equal 0, macro.queue(:other, skip_working: true)
+    assert_raises(ArgumentError) { macro.queue(unknown: true) }
   end
 
   def test_a_sample_leaves_the_primary_pool_alone_when_the_jobs_have_their_own_pool

@@ -207,6 +207,9 @@ class HireFire::Macro::QueTest < Minitest::Test
       assert_equal macro.job_queue_size(:default), macro.queue(:default)
       assert_equal macro.job_queue_size(:mailer), macro.queue("mailer")
       assert_equal macro.job_queue_size(:default, :mailer), macro.queue(:default, :mailer)
+      assert_equal 2, macro.queue(skip_working: true)
+      assert_equal 1, macro.queue(:default, skip_working: true)
+      assert_raises(ArgumentError) { macro.queue(unknown: true) }
     end
   end
 

@@ -353,6 +353,9 @@ class HireFire::Macro::QCTest < Minitest::Test
     assert_equal 2, queue.count_ready
 
     assert_equal 2, HireFire::Macro::QC.queue
+    assert_equal 1, HireFire::Macro::QC.queue(skip_working: true)
+    assert_equal 1, HireFire::Macro::QC.queue(:default, skip_working: true)
+    assert_raises(ArgumentError) { HireFire::Macro::QC.queue(unknown: true) }
   end
 
   def test_job_queue_working_idle_is_zero

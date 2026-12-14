@@ -6,8 +6,8 @@ module HireFire
       module Sidekiq
         QUEUE_OPTIONS = %i[skip_scheduled skip_retries skip_working max_scheduled].freeze
 
-        def latency(queue = "default")
-          job_queue_latency(queue)
+        def latency(queue = "default", **options)
+          job_queue_latency(queue, **options)
         end
 
         def queue(*args)

@@ -4,8 +4,8 @@ module HireFire
   module Macro
     module Deprecated
       module Resque
-        def queue(*queues)
-          job_queue_size(*queues)
+        def queue(*queues, **options)
+          job_queue_size(*queues, **options)
         end
       end
     end

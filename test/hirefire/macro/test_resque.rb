@@ -427,6 +427,9 @@ class HireFire::Macro::ResqueTest < Minitest::Test
     assert_equal macro.job_queue_size(:mailer), macro.queue("mailer")
     assert_equal macro.job_queue_size(:default, :mailer), macro.queue(:default, :mailer)
     assert_equal macro.job_queue_size(:default, :mailer), macro.queue([:default, ["mailer"]])
+    assert_equal 3, macro.queue(skip_working: true)
+    assert_equal 2, macro.queue(:default, skip_working: true)
+    assert_raises(ArgumentError) { macro.queue(unknown: true) }
   end
 
   def test_a_job_that_a_worker_of_a_web_process_forks_for_leaves_the_dispatcher_of_the_process_running

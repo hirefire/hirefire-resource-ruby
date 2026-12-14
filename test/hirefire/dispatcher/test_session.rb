@@ -444,6 +444,54 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_includes bodies[1], "sample_trace"
   end
 
+  def test_sample_trace_handles_overflow_floats_deep_nesting_and_unencodable_trace_fallback
+    deep = "#{"{\"a\":" * 96}1#{"}" * 96}"
+    lease_body = %({"version":1,"trace":true,"job_queues":[{"name":"worker","strategy":"jql","adapter":null,"queues":[],"options":{"x":1e1000,"deep":#{deep}}}]})
+    stub_request(:post, "https://data.hirefire.io/metrics/lease")
+      .to_return(status: 200, headers: {"HireFire-Lease-Granted" => "true", "HireFire-Sample-Frequency" => "15"}, body: lease_body)
+    bodies = capture_ingest_bodies
+    HireFire.configuration.dyno(:worker) { 42 }
+
+    Timecop.freeze(Time.at(1000)) do
+      job_queue_pass
+      session.report
+    end
+
+    assert_equal 1, bodies.size
+    assert_equal 42, bodies[0].first.dig("metrics", "jql", "1000")
+    assert_nil bodies[0].first.dig("sample_trace", "ops", 0, "options", "x")
+    refute_includes @log.string, "Dispatch error"
+
+    nested = 98.times.reduce(1) { |acc, _| {"a" => acc} }
+    [
+      {"wave_ms" => 1.0, "ops" => [{"options" => {"bad" => Float::INFINITY}}]},
+      {"wave_ms" => 1.0, "ops" => [{"options" => nested}]}
+    ].each_with_index do |poison_trace, index|
+      @session = nil
+      bodies.clear
+      stub_lease(granted: true, trace: true)
+      HireFire::Sampler.any_instance.stubs(:round).returns(poison_trace)
+
+      Timecop.freeze(Time.at(2000 + index * 10)) do
+        job_queue_pass
+        HireFire.configuration.buffer.sample("worker", "jql", 7)
+        session.report
+      end
+
+      assert_equal 1, bodies.size
+      assert_equal 7, bodies[0].first.dig("metrics", "jql").values.first
+      refute bodies[0].first.key?("sample_trace")
+      assert_nil session.instance_variable_get(:@pending_sample_trace)
+    end
+    HireFire::Sampler.any_instance.unstub(:round)
+
+    @session = nil
+    JSON.stubs(:generate).raises(JSON::GeneratorError, "cannot encode")
+    HireFire.configuration.buffer.sample("worker", "jql", 9)
+    session.report
+    assert_includes @log.string, "Dispatch error: JSON::GeneratorError: cannot encode"
+  end
+
   def test_out_of_range_values_omitted_and_logged_escaped_once
     ENV["DYNO"] = "web.1"
     bodies = capture_ingest_bodies

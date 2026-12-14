@@ -2,6 +2,9 @@
 
 module HireFire
   class Probe
+    MAX_DEPTH = 16
+    private_constant :MAX_DEPTH
+
     def self.start
       new
     end
@@ -28,8 +31,8 @@ module HireFire
       @ops << {
         "adapter" => (adapter == "") ? nil : adapter,
         "strategy" => entry["strategy"].to_s,
-        "queues" => queues.is_a?(Array) ? queues : [],
-        "options" => options.is_a?(Hash) ? options : {},
+        "queues" => queues.is_a?(Array) ? sanitize(queues) : [],
+        "options" => options.is_a?(Hash) ? sanitize(options) : {},
         "ms" => ms.to_f.round(3)
       }
       self
@@ -56,6 +59,25 @@ module HireFire
     end
 
     private
+
+    def sanitize(value, depth = 0)
+      case value
+      when nil, true, false, Integer, String
+        value
+      when Float
+        value.finite? ? value : nil
+      when Array
+        return nil if depth >= MAX_DEPTH
+
+        value.map { |item| sanitize(item, depth + 1) }
+      when Hash
+        return nil if depth >= MAX_DEPTH
+
+        value.each_with_object({}) { |(key, item), copy| copy[key.to_s] = sanitize(item, depth + 1) }
+      else
+        value.to_s
+      end
+    end
 
     def elapsed_ms(from)
       ((Clock.monotonic - from) * 1000.0).round(3)

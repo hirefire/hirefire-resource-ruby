@@ -252,6 +252,10 @@ module HireFire
         return body unless body.bytesize > PAYLOAD_SIZE_LIMIT && Payload.traced?(payload)
 
         JSON.generate(Payload.without_trace(payload))
+      rescue JSON::JSONError
+        raise unless Payload.traced?(payload)
+
+        JSON.generate(Payload.without_trace(payload))
       end
 
       def submit(body, watermark, trace)

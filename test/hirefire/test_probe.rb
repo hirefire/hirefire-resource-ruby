@@ -239,4 +239,47 @@ class HireFire::ProbeTest < Minitest::Test
     assert_equal 2, lines.size
     assert_equal "[HireFire] sample adapter=\"sidekiq\" strategy=jqs queues=café,bad\uFFFD,日本語 ms=1.0", lines[1]
   end
+
+  def test_record_sanitizes_non_finite_floats_deep_nesting_and_non_json_values
+    deep_json = "#{"{\"a\":" * 96}1#{"}" * 96}"
+    deep_array = 20.times.reduce(1) { |acc, _| [acc] }
+    parsed = JSON.parse(%({"overflow":1e1000,"neg":-1e1000,"finite":1.5,"flag":true,"deep":#{deep_json}}))
+    probe = HireFire::Probe.start
+    probe.record(
+      {
+        "adapter" => "sidekiq",
+        "strategy" => "jql",
+        "queues" => ["default", Float::INFINITY, Float::NAN, :critical, deep_array],
+        "options" => parsed.merge("nan" => Float::NAN, :sym_key => :sym_val)
+      },
+      1.25
+    )
+
+    payload = probe.finish
+    op = payload["ops"].first
+    assert_equal ["default", nil, nil, "critical"], op["queues"].first(4)
+    arr_node = op["queues"][4]
+    15.times do
+      assert_instance_of Array, arr_node
+      arr_node = arr_node.first
+    end
+    assert_nil arr_node
+
+    assert_nil op["options"]["overflow"]
+    assert_nil op["options"]["neg"]
+    assert_equal 1.5, op["options"]["finite"]
+    assert_equal true, op["options"]["flag"]
+    assert_nil op["options"]["nan"]
+    assert_equal "sym_val", op["options"]["sym_key"]
+
+    node = op["options"]["deep"]
+    15.times do
+      assert_instance_of Hash, node
+      node = node["a"]
+    end
+    assert_nil node
+
+    encoded = JSON.generate([{"name" => "worker", "metrics" => {"jql" => {"1000" => 1}}, "sample_trace" => payload}])
+    assert_kind_of String, encoded
+  end
 end

@@ -40,6 +40,24 @@ class HireFire::Dispatcher::SessionTest < Minitest::Test
     assert_includes @log.string, "sample_job_queues wave_ms="
   end
 
+  def test_verbose_dispatching_metrics_log_escapes_unicode_line_separators
+    ENV["HIREFIRE_VERBOSE"] = "1"
+    capture_ingest_bodies
+
+    Timecop.freeze(Time.at(1001)) do
+      HireFire.configuration.buffer.sample("wor\u2028\u2029\u0085ker", "jqs", 5)
+      session.report
+    end
+
+    dispatch_lines = log_lines(@log).select { |line| line.include?("Dispatching metrics:") }
+    assert_equal 1, dispatch_lines.size
+    line = dispatch_lines.first
+    refute_includes line, "\u2028"
+    refute_includes line, "\u2029"
+    refute_includes line, "\u0085"
+    assert_includes line, 'wor\u2028\u2029\x85ker'
+  end
+
   def test_no_dispatch_when_nothing_configured_and_report_never_runs_job_samplers
     sampled = false
     HireFire.configuration.dyno(:worker) { sampled = true }

@@ -259,7 +259,7 @@ module HireFire
       end
 
       def submit(body, watermark, trace)
-        Log.safe(logger, :info, "[HireFire] Dispatching metrics: #{body}") if Log.verbose?
+        Log.safe(logger, :info, "[HireFire] Dispatching metrics: #{Log.one_line(body)}") if Log.verbose?
         response = @client.submit_samples(body)
         apply_dispatch_frequency(response)
 

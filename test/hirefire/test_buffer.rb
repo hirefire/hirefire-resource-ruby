@@ -281,6 +281,32 @@ class HireFire::BufferTest < Minitest::Test
     assert_equal({193 => {sum: 9.0, count: 1}}, buffer.flush["web"]["rqt"])
   end
 
+  def test_repopulate_does_not_create_empty_series_when_nothing_is_merged
+    Timecop.freeze(Time.at(100)) do
+      buffer.repopulate("web", "rqt", {})
+      assert_empty buffer.flush
+
+      buffer.repopulate("web", "rqt", {30 => {sum: 10.0, count: 1}})
+      assert_empty buffer.flush
+
+      buffer.repopulate("web", "rqt", {100 => {sum: 0.0, count: 0}})
+      assert_empty buffer.flush
+    end
+  end
+
+  def test_repopulate_prunes_expired_buckets_when_series_exceeds_limit
+    custom = HireFire::Buffer.new(ttl: 5)
+    (100..109).each do |second|
+      Timecop.freeze(Time.at(second)) { custom.sample("web", "rqt", 1) }
+    end
+
+    Timecop.freeze(Time.at(200)) do
+      custom.repopulate("web", "rqt", {200 => {sum: 5.0, count: 1}})
+    end
+
+    assert_equal({200 => {sum: 5.0, count: 1}}, custom.flush["web"]["rqt"])
+  end
+
   private
 
   def buffer

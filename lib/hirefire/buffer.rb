@@ -54,15 +54,17 @@ module HireFire
 
       now = Time.now.to_i
       @mutex.synchronize do
-        series = series_for(name, strategy)
+        series = nil
         data.each do |timestamp, bucket|
           next if timestamp < now - @ttl
 
           next if bucket[:count].zero?
 
+          series ||= series_for(name, strategy)
           existing = series[timestamp] || EMPTY_BUCKET
           series[timestamp] = clamp_rqt_bucket(existing[:sum] + bucket[:sum], existing[:count] + bucket[:count])
         end
+        prune(series, now) if series
       end
     end
 

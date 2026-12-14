@@ -18,12 +18,13 @@ module HireFire
     end
 
     def format(value)
-      text = value.class.name
+      klass = ::Kernel.instance_method(:class).bind_call(value)
+      text = klass.name
       preview = Log.redact(value.nil? ? "nil" : value.to_s)
       preview = "#{preview.byteslice(0, 64).scrub}…" if preview.bytesize > 64
       "#{text}(#{Log.quote(preview)})"
     rescue
-      value.class.name
+      text || ::Module.instance_method(:to_s).bind_call(klass)
     end
 
     private

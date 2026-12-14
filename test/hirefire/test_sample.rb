@@ -168,4 +168,23 @@ class HireFire::SampleTest < Minitest::Test
 
     assert_equal "Unprintable", HireFire::Sample.format(unprintable.new)
   end
+
+  def test_format_handles_basic_object_and_unreadable_class_name
+    assert_nil HireFire::Sample.coerce(BasicObject.new)
+    assert_equal "BasicObject", HireFire::Sample.format(BasicObject.new)
+
+    proxy = Class.new(BasicObject) do
+      def self.name
+        "BasicProxy"
+      end
+    end
+    assert_equal "BasicProxy", HireFire::Sample.format(proxy.new)
+
+    broken_name = Class.new do
+      def self.name
+        raise "no name"
+      end
+    end
+    assert_match(/\A#<Class:/, HireFire::Sample.format(broken_name.new))
+  end
 end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "timeout"
 require "support/active_record_database"
 require "support/child_process"
 
@@ -124,7 +125,7 @@ class HireFire::Macro::QCTest < Minitest::Test
       PG.stubs(:connect).with { attempts += 1 }.raises(PG::ConnectionBad, "connection refused")
       Thread.new do
         assert_raises(PG::ConnectionBad) { HireFire::Macro::QC.job_queue_size }
-        kept = Thread.current[:hirefire_queue_classic_adapter]
+        kept = current_qc_entry
         HireFire::Macro::QC.release
       end.join
 
@@ -178,44 +179,194 @@ class HireFire::Macro::QCTest < Minitest::Test
     end
   end
 
-  def test_reinit_after_fork_drops_the_macro_adapter_without_disconnecting
+  def test_reinit_after_fork_discards_the_macro_adapter_without_disconnecting_and_opens_a_fresh_one
     with_a_database_of_its_own do
-      inherited = replacement = answer = cleared = nil
+      inherited = inherited_conn = replacement = cleared = nil
       Thread.new do
         HireFire::Macro::QC.job_queue_size
-        inherited = Thread.current[:hirefire_queue_classic_adapter]
+        entry = current_qc_entry
+        inherited = entry.adapter
+        inherited_conn = entry.connection
+        inherited.expects(:disconnect).never
+
         HireFire::Macro::QC.reinit_after_fork
-        cleared = Thread.current[:hirefire_queue_classic_adapter]
-        answer = inherited.execute("SELECT 7 AS answer")["answer"].to_i
+        cleared = current_qc_entry
         HireFire::Macro::QC.job_queue_size
-        replacement = Thread.current[:hirefire_queue_classic_adapter]
+        replacement = current_qc_entry&.adapter
       ensure
         HireFire::Macro::QC.release
-        inherited&.disconnect
       end.join
 
       refute_nil inherited
       assert_nil cleared
-      assert_equal 7, answer
+      assert inherited_conn.finished?
       refute_nil replacement
       refute_same inherited, replacement
     end
   end
 
-  def test_plan_reinit_macros_after_fork_drops_the_queue_classic_adapter_without_disconnecting
-    adapter = mock("qc_adapter")
-    adapter.expects(:disconnect).never
+  def test_plan_reinit_macros_after_fork_discards_tracked_connections_safely
+    entry_class = HireFire::Macro::QC.const_get(:Entry)
 
-    cleared = :unread
-    Thread.new do
-      Thread.current[:hirefire_queue_classic_adapter] = adapter
-      HireFire::Plan.reinit_macros_after_fork(NULL_LOGGER)
-      cleared = Thread.current[:hirefire_queue_classic_adapter]
+    live_adapter = mock("live_adapter")
+    live_adapter.expects(:disconnect).never
+    live_socket = mock("live_socket")
+    live_socket.expects(:reopen).with(IO::NULL).once
+    live_connection = mock("live_connection")
+    live_connection.stubs(:finished?).returns(false)
+    live_connection.stubs(:socket_io).returns(live_socket)
+
+    finished_adapter = mock("finished_adapter")
+    finished_adapter.expects(:disconnect).never
+    finished_connection = mock("finished_connection")
+    finished_connection.stubs(:finished?).returns(true)
+    finished_connection.stubs(:socket_io).raises("must not inspect socket_io on finished connection")
+    finished_connection.expects(:close).never
+
+    broken_adapter = mock("broken_adapter")
+    broken_adapter.expects(:disconnect).never
+    broken_socket = mock("broken_socket")
+    broken_socket.expects(:reopen).with(IO::NULL).raises(Errno::EMFILE, "too many open files")
+    broken_connection = mock("broken_connection")
+    broken_connection.stubs(:finished?).returns(false)
+    broken_connection.stubs(:socket_io).returns(broken_socket)
+    broken_connection.expects(:close).never
+
+    plain_adapter = mock("plain_adapter")
+    plain_adapter.expects(:disconnect).never
+
+    live_connection.expects(:close).once
+
+    adapters = HireFire::Macro::QC.instance_variable_get(:@adapters)
+    adapters[Object.new] = entry_class.new(live_adapter, live_connection)
+    adapters[Object.new] = entry_class.new(finished_adapter, finished_connection)
+    adapters[Object.new] = entry_class.new(broken_adapter, broken_connection)
+    adapters[Object.new] = entry_class.new(plain_adapter, nil)
+
+    HireFire::Plan.reinit_macros_after_fork(NULL_LOGGER)
+
+    assert_empty HireFire::Macro::QC.instance_variable_get(:@adapters)
+  end
+
+  def test_release_and_sampling_prune_adapters_of_dead_threads
+    with_a_database_of_its_own do
+      before = own_connections
+      live_ready = Queue.new
+      live_done = Queue.new
+      live_answer = nil
+
+      live = Thread.new do
+        HireFire::Macro::QC.job_queue_size
+        live_ready << true
+        live_done.pop
+        live_answer = HireFire::Macro::QC.job_queue_size
+      ensure
+        HireFire::Macro::QC.release
+      end
+      Timeout.timeout(5) { live_ready.pop }
+
+      # First dead thread pruned by another thread's sample
+      Thread.new { HireFire::Macro::QC.job_queue_size }.join
+      assert_equal before + 2, own_connections
+
+      Thread.new do
+        HireFire::Macro::QC.job_queue_size
+        HireFire::Macro::QC.release
+      end.join
+      assert_equal before + 1, settled_own_connections(before + 1)
+
+      # Second dead thread pruned by release
+      Thread.new { HireFire::Macro::QC.job_queue_size }.join
+      assert_equal before + 2, own_connections
+
+      HireFire::Macro::QC.release
+      assert_equal before + 1, settled_own_connections(before + 1)
+
+      live_done << true
+      live.join(5)
+      assert_equal 0, live_answer
+      assert_equal before, settled_own_connections(before)
     ensure
-      Thread.current[:hirefire_queue_classic_adapter] = nil
-    end.join
+      live_done << true if live_done
+      live&.join(5)
+      HireFire::Macro::QC.release
+    end
+  end
 
-    assert_nil cleared
+  def test_fork_and_child_gc_do_not_close_parent_queue_classic_connections
+    skip "Process.fork unavailable" unless Process.respond_to?(:fork)
+    QC::Queue.new("default").enqueue("BasicJob.perform")
+    shared = ::QC.default_conn_adapter
+
+    with_a_database_of_its_own do
+      ::QC.default_conn_adapter = nil
+      ready = Queue.new
+      check = Queue.new
+      sampler_result = Queue.new
+      threads = []
+
+      # Forking thread opens a standalone adapter
+      assert_equal 1, HireFire::Macro::QC.job_queue_size
+      main_conn = current_qc_connection
+
+      # Separate sampler thread opens a standalone adapter
+      threads << Thread.new do
+        assert_equal 1, HireFire::Macro::QC.job_queue_size
+        conn = current_qc_connection
+        ready << true
+        check.pop
+        sampler_result << conn.exec("SELECT 9 AS answer")[0]["answer"].to_i
+      rescue => e
+        sampler_result << e
+      ensure
+        HireFire::Macro::QC.release
+      end
+      Timeout.timeout(5) { ready.pop }
+
+      read_io, write_io = IO.pipe
+      pid = Process.fork do
+        read_io.close
+        main_conn = nil
+        threads.clear
+        5.times { GC.start(full_mark: true, immediate_sweep: true) }
+        child_size = HireFire::Macro::QC.job_queue_size
+        HireFire::Macro::QC.release
+        write_io.write(child_size.to_s)
+        write_io.close
+        exit!(0)
+      end
+      write_io.close
+      child_size = Timeout.timeout(5) { read_io.read }
+      Process.wait(pid)
+      pid = nil
+
+      assert_equal "1", child_size
+      assert_equal 7, main_conn.exec("SELECT 7 AS answer")[0]["answer"].to_i
+
+      check << true
+      answer = Timeout.timeout(5) { sampler_result.pop }
+      raise answer if answer.is_a?(Exception)
+      assert_equal 9, answer
+    ensure
+      read_io&.close unless read_io&.closed?
+      write_io&.close unless write_io&.closed?
+      if pid
+        begin
+          Process.kill("KILL", pid)
+        rescue Errno::ESRCH
+          nil
+        end
+        begin
+          Process.wait(pid)
+        rescue Errno::ECHILD
+          nil
+        end
+      end
+      check << true if check
+      threads&.each { |thread| thread.join(5) }
+      HireFire::Macro::QC.release
+      ::QC.default_conn_adapter = shared
+    end
   end
 
   def test_job_queue_latency_with_scheduled_job
@@ -477,5 +628,13 @@ class HireFire::Macro::QCTest < Minitest::Test
   def prepare_database
     prepare_active_record_database
     QC::Queue.new("default").conn_adapter.execute("DELETE FROM #{::QC.table_name}")
+  end
+
+  def current_qc_entry
+    HireFire::Macro::QC.instance_variable_get(:@adapters)[Thread.current]
+  end
+
+  def current_qc_connection
+    current_qc_entry.connection
   end
 end

@@ -22,8 +22,11 @@ module HireFire
 
       LOCKED = "locked_at IS NOT NULL AND locked_by IN (SELECT pid FROM pg_stat_activity)"
       UNLOCKED = "(locked_at IS NULL OR locked_by IS NULL OR locked_by NOT IN (SELECT pid FROM pg_stat_activity))"
-      ADAPTER = :hirefire_queue_classic_adapter
-      private_constant :ADAPTER
+      Entry = Struct.new(:adapter, :connection)
+      private_constant :Entry
+
+      @adapters_mutex = Mutex.new
+      @adapters = {}.compare_by_identity
 
       def library_loaded?
         !!defined?(::QC)
@@ -34,15 +37,19 @@ module HireFire
       end
 
       def reinit_after_fork
-        Thread.current[ADAPTER] = nil
+        entries = @adapters.values
+        @adapters_mutex = Mutex.new
+        @adapters = {}.compare_by_identity
+        entries.each { |entry| discard_after_fork(entry.connection) }
       end
 
       def release
-        adapter = Thread.current[ADAPTER]
-        return unless adapter
-
-        Thread.current[ADAPTER] = nil
-        adapter.disconnect
+        entries = @adapters_mutex.synchronize do
+          current = @adapters.delete(Thread.current)
+          stale = prune_dead_entries
+          current ? stale.unshift(current) : stale
+        end
+        entries.each { |entry| entry.adapter.disconnect }
       end
 
       def job_queue_latency(*queues)
@@ -113,17 +120,49 @@ module HireFire
 
       def adapter
         shared = Thread.current[:qc_conn_adapter]
-        return Thread.current[ADAPTER] ||= own_adapter unless shared
+        return current_adapter unless shared
 
         release
         shared
       end
 
-      def own_adapter
-        ::QC.default_conn_adapter.tap do |made|
-          ::QC.default_conn_adapter = nil
-          made.connection
+      def current_adapter
+        existing = @adapters_mutex.synchronize { @adapters[Thread.current] }
+        return existing.adapter if existing
+
+        entry = own_adapter
+        stale = @adapters_mutex.synchronize do
+          @adapters[Thread.current] = entry
+          prune_dead_entries
         end
+        stale.each { |stale_entry| stale_entry.adapter.disconnect }
+        entry.adapter
+      end
+
+      def own_adapter
+        made = ::QC.default_conn_adapter
+        ::QC.default_conn_adapter = nil
+        Entry.new(made, made.connection)
+      end
+
+      def prune_dead_entries
+        stale = []
+        @adapters.delete_if do |thread, entry|
+          next false if thread.alive?
+
+          stale << entry
+          true
+        end
+        stale
+      end
+
+      def discard_after_fork(connection)
+        return unless connection.respond_to?(:socket_io) && !connection.finished?
+
+        connection.socket_io.reopen(IO::NULL)
+        connection.close
+      rescue
+        nil
       end
     end
   end

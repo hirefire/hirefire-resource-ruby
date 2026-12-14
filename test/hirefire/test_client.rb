@@ -471,6 +471,52 @@ class HireFire::ClientTest < Minitest::Test
     refute looked_up
   end
 
+  def test_tls_handshake_timeout_closes_client_socket_without_leaking_fd
+    server = TCPServer.new("127.0.0.1", 0)
+    port = server.addr[1]
+    accepted = Queue.new
+    acceptor = Thread.new do
+      peer = server.accept
+      peer.readpartial(4096)
+      accepted << peer
+    end
+
+    WebMock.disable_net_connect!(allow_localhost: true, net_http_connect_on_start: true)
+    ENV["HIREFIRE_DATA_URL"] = "https://127.0.0.1:#{port}"
+    timed = HireFire::Client.new(HireFire.configuration, timeout: 0.1)
+
+    error = assert_raises(HireFire::Errors::RequestError) { timed.submit_samples("[]") }
+    assert_equal "Request timed out.", error.message
+    assert_nil timed.instance_variable_get(:@http)
+
+    peer = Timeout.timeout(2) { accepted.pop }
+    assert peer.wait_readable(0.5), "client leaked open TCP socket after TLS handshake timeout"
+    assert_raises(EOFError) { peer.read_nonblock(1) }
+  ensure
+    peer&.close unless peer&.closed?
+    acceptor&.kill
+    acceptor&.join(1)
+    server&.close unless server&.closed?
+    WebMock.disable_net_connect!
+  end
+
+  def test_connection_finishes_started_http_if_storing_it_fails
+    stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
+    started_http = nil
+    failing = HireFire::Client.new(HireFire.configuration)
+    failing.define_singleton_method(:open_connection) do |http|
+      http.start
+      started_http = http
+      raise Timeout::Error, "timed out right after start"
+    end
+
+    error = assert_raises(HireFire::Errors::RequestError) { failing.submit_samples("[]") }
+    assert_equal "Request timed out.", error.message
+    refute_nil started_http
+    refute started_http.started?, "started Net::HTTP was not finished when connection setup raised"
+    assert_nil failing.instance_variable_get(:@http)
+  end
+
   private
 
   def client

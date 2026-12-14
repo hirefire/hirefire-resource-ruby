@@ -86,7 +86,7 @@ module HireFire
 
     def execute(uri, request)
       @mutex.synchronize do
-        response = Timeout.timeout(@timeout) { perform(uri, request) }
+        response = Timeout.timeout(@timeout, Timeout::Error) { perform(uri, request) }
         Response.new(response.code.to_i, response, response.body)
       rescue Timeout::Error
         reset_connection
@@ -131,9 +131,13 @@ module HireFire
       http.read_timeout = @timeout
       http.write_timeout = @timeout
       http.keep_alive_timeout = 60
-      open_connection(http)
-      @owner_pid = Process.pid
-      @http = http
+      begin
+        open_connection(http)
+        @owner_pid = Process.pid
+        @http = http
+      ensure
+        finish_http(http) unless @http.equal?(http)
+      end
     end
 
     def open_connection(http)
@@ -159,11 +163,15 @@ module HireFire
     end
 
     def reset_connection
-      @http&.finish if @owner_pid == Process.pid
-    rescue IOError, SystemCallError, OpenSSL::SSL::SSLError
-      nil
+      finish_http(@http) if @owner_pid == Process.pid
     ensure
       @http = nil
+    end
+
+    def finish_http(http)
+      http.finish if http&.started?
+    rescue IOError, SystemCallError, OpenSSL::SSL::SSLError
+      nil
     end
 
     def stale_connection?(error)

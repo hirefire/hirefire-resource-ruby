@@ -336,6 +336,21 @@ class HireFire::Macro::Sidekiq::DueCacheTest < Minitest::Test
     assert_empty reads("schedule")
   end
 
+  def test_a_fractional_or_string_scheduled_cap_returns_an_integer
+    5.times { |index| plant("schedule", queue: "default", age: 100 - index) }
+
+    float_size = Macro.job_queue_size(:default, max_scheduled: 2.5, **SCHEDULE_SIZE)
+    string_size = Macro.job_queue_size(:default, max_scheduled: "3", **SCHEDULE_SIZE)
+    false_size = Macro.job_queue_size(:default, max_scheduled: false, **SCHEDULE_SIZE)
+
+    assert_instance_of Integer, float_size
+    assert_equal 2, float_size
+    assert_instance_of Integer, string_size
+    assert_equal 3, string_size
+    assert_instance_of Integer, false_size
+    assert_equal 5, false_size
+  end
+
   def test_the_scheduled_cap_does_not_limit_the_retry_set
     3.times { |index| plant("schedule", queue: "default", age: 100 - index) }
     3.times { |index| plant("retry", queue: "default", age: 100 - index) }

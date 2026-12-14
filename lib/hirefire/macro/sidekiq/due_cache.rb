@@ -63,8 +63,12 @@ module HireFire
           def size(set_name, queues, max_scheduled: nil)
             return due_count(set_name, Time.now.to_f) if queues.empty?
 
-            cap = [max_scheduled, 0].max if max_scheduled
+            cap = normalize_cap(max_scheduled)
             walk(set_name) { |cache| cache.size(queues, cap) }
+          end
+
+          def normalize_cap(max_scheduled)
+            [max_scheduled.to_i, 0].max if max_scheduled
           end
 
           def due_count(set_name, now)

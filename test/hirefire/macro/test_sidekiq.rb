@@ -637,6 +637,25 @@ class HireFire::Macro::SidekiqTest < Minitest::Test
     assert_equal 6, HireFire::Macro::Sidekiq.job_queue_size(max_scheduled: -5, skip_retries: true, skip_working: true)
   end
 
+  def test_max_scheduled_normalizes_floats_strings_and_false_consistently_for_client_and_server
+    6.times { enqueue_scheduled }
+    base = {skip_retries: true, skip_working: true}
+
+    [
+      [2.5, 2],
+      ["3", 3],
+      [false, 6]
+    ].each do |value, expected|
+      client_size = HireFire::Macro::Sidekiq.job_queue_size(:default, max_scheduled: value, **base)
+      server_size = HireFire::Macro::Sidekiq.job_queue_size(:default, server: true, max_scheduled: value, **base)
+
+      assert_integer_count client_size
+      assert_integer_count server_size
+      assert_equal expected, client_size, "client mismatch for max_scheduled: #{value.inspect}"
+      assert_equal expected, server_size, "server mismatch for max_scheduled: #{value.inspect}"
+    end
+  end
+
   def test_max_scheduled_zero_caps_schedule_only_retries_still_full_named_and_server
     3.times { enqueue_scheduled }
     2.times { enqueue_retry }

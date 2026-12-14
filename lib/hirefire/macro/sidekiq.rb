@@ -332,7 +332,7 @@ module HireFire
         end
 
         def server_lookup(queues, skip_scheduled: false, skip_retries: false, skip_working: false, max_scheduled: nil)
-          max_scheduled = max_scheduled.nil? ? -1 : [max_scheduled.to_i, 0].max
+          max_scheduled = DueCache.normalize_cap(max_scheduled) || -1
           flags = [skip_scheduled, skip_retries, skip_working].map { |skip| skip ? 1 : 0 }
           arguments = [Time.now.to_f, max_scheduled, *flags, SERVER_WALK_MEMBER_BUDGET, *queues]
 

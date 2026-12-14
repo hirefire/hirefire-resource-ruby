@@ -48,6 +48,10 @@ module HireFire
       utf8(value.to_s).gsub(UNPRINTABLE) { |char| escape(char) }
     end
 
+    def redact(value)
+      hide(utf8(value.to_s))
+    end
+
     def verbose?
       value = Env["HIREFIRE_VERBOSE"]
       !value.nil? && !%w[0 false no].include?(value.downcase)
@@ -66,7 +70,7 @@ module HireFire
     private
 
     def clean(text)
-      one_line(hide(utf8(text)))
+      one_line(redact(text))
     end
 
     def hide(text)

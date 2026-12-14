@@ -101,6 +101,45 @@ class HireFire::SampleTest < Minitest::Test
     assert_equal %(String("a#{"é" * 31}\uFFFD…")), HireFire::Sample.format("a" + "é" * 40)
   end
 
+  def test_format_redacts_url_credentials_and_queries_before_truncating
+    assert_equal 'String("redis://***@host:6379/0")', HireFire::Sample.format("redis://user:secret@host:6379/0")
+    assert_equal 'String("https://***@host/path?***")',
+      HireFire::Sample.format("https://user:secret@host/path?token=abc#frag")
+
+    long_password = "redis://user:#{"s" * 80}@redis.example.com:6379/0"
+    assert_equal 'String("redis://***@redis.example.com:6379/0")', HireFire::Sample.format(long_password)
+
+    trailing_url = "#{"a" * 52} redis://user:secret@host/0"
+    formatted = HireFire::Sample.format(trailing_url)
+    refute_includes formatted, "secret"
+    assert_equal %(String("#{"a" * 52} redis://***…")), formatted
+
+    uri = URI.parse("postgres://user:secret@db.example/app?password=other")
+    formatted_uri = HireFire::Sample.format(uri)
+    refute_includes formatted_uri, "secret"
+    refute_includes formatted_uri, "other"
+    assert_equal 'URI::Generic("postgres://***@db.example/app?***")', formatted_uri
+  end
+
+  def test_format_truncates_binary_and_non_utf8_strings_without_dropping_the_preview
+    assert_equal 'String("' + "a" * 64 + '…")', HireFire::Sample.format(("a" * 65 + "\xFF").b)
+
+    binary_high = HireFire::Sample.format(("a" * 60 + "\xFF" * 10).b)
+    assert_equal %(String("#{"a" * 60}\uFFFD\uFFFD…")), binary_high
+    assert_predicate binary_high, :valid_encoding?
+
+    binary_utf8 = HireFire::Sample.format(("café" * 20).b)
+    assert_equal %(String("#{"café" * 12}caf\uFFFD…")), binary_utf8
+
+    latin1 = HireFire::Sample.format(("café" * 20).encode(Encoding::ISO_8859_1))
+    assert_equal %(String("#{"café" * 12}caf\uFFFD…")), latin1
+
+    binary_url = HireFire::Sample.format(("redis://user:secret@host/0 " + "\xFF" * 60).b)
+    assert_includes binary_url, "redis://***@host/0 "
+    refute_includes binary_url, "secret"
+    assert binary_url.end_with?('…")')
+  end
+
   def test_a_value_that_cannot_be_printed_is_named_by_its_type_alone
     unprintable = Class.new do
       def self.name

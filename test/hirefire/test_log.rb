@@ -265,6 +265,13 @@ class HireFire::LogTest < Minitest::Test
     assert_equal "café", HireFire::Log.one_line("café".encode(Encoding::ISO_8859_1))
   end
 
+  def test_redact_converts_to_utf8_and_hides_url_credentials_and_queries
+    assert_equal "redis://***@host:6379/0?***", HireFire::Log.redact("redis://user:secret@host:6379/0?token=abc")
+    assert_equal "redis://***@host/0\nsecond", HireFire::Log.redact("redis://user:secret@host/0\nsecond")
+    assert_equal "café redis://***@host \uFFFD", HireFire::Log.redact("café redis://u:p@host \xFF".b)
+    assert_equal "café", HireFire::Log.redact("café".encode(Encoding::ISO_8859_1))
+  end
+
   def test_safe_returns_logger_result_on_success
     logger = Object.new
     logger.define_singleton_method(:info) { |msg| "logged:#{msg}" }

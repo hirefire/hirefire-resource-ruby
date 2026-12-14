@@ -17,8 +17,8 @@ module HireFire
 
     def format(value)
       text = value.class.name
-      preview = value.nil? ? "nil" : value.to_s
-      preview = "#{preview.byteslice(0, 64)}…" if preview.bytesize > 64
+      preview = Log.redact(value.nil? ? "nil" : value.to_s)
+      preview = "#{preview.byteslice(0, 64).scrub}…" if preview.bytesize > 64
       "#{text}(#{Log.quote(preview)})"
     rescue
       value.class.name

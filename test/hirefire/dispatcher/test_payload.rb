@@ -76,6 +76,20 @@ class HireFire::Dispatcher::PayloadTest < Minitest::Test
     end
   end
 
+  def test_liveness_that_claims_nothing_does_not_regress_watermark_for_an_older_bucket
+    Timecop.freeze(Time.at(1010)) do
+      entries, watermark = build({"web" => {"rqt" => {1003 => rqt(5.0, 1)}}}, liveness: "web", since: 1004, open_until: 1004)
+
+      assert_equal [{"name" => "web", "metrics" => {"rqt" => {"1003" => [5.0, 1]}}}], entries
+      assert_equal 1004, watermark
+
+      entries, watermark = build({"web" => {"rqt" => {1006 => rqt(5.0, 1)}}}, liveness: "web", since: 1004, open_until: 1004)
+
+      assert_equal [{"name" => "web", "metrics" => {"rqt" => {"1006" => [5.0, 1]}}}], entries
+      assert_equal 1006, watermark
+    end
+  end
+
   def test_liveness_never_claims_past_the_current_second
     Timecop.freeze(Time.at(1000)) do
       entries, watermark = build({}, liveness: "web", since: 998, open_until: 1005)

@@ -13,9 +13,8 @@ module HireFire
         watermark = nil
 
         if liveness
-          claimed = claim(data.dig(liveness, Strategy::RQT) || {}, since, open_until)
+          claimed, watermark = claim(data.dig(liveness, Strategy::RQT) || {}, since, open_until)
           series[liveness] = {Strategy::RQT => claimed}
-          watermark = claimed.keys.max || since
         end
 
         data.each do |name, strategies|
@@ -50,7 +49,9 @@ module HireFire
         now = Time.now.to_i
         from = (since ? since + 1 : now).clamp(now - RQT_BACKFILL_LIMIT, now)
         upto = open_until ? [open_until, now].min : now
-        (from..upto).each_with_object(buckets.dup) { |second, claimed| claimed[second] ||= Buffer::EMPTY_BUCKET }
+        claimed = (from..upto).each_with_object(buckets.dup) { |second, result| result[second] ||= Buffer::EMPTY_BUCKET }
+        watermark = (from <= upto) ? claimed.keys.max : [claimed.keys.max, since].compact.max
+        [claimed, watermark]
       end
 
       def encode(name, strategy, buckets)

@@ -316,6 +316,37 @@ class HireFire::ClientTest < Minitest::Test
     end
   end
 
+  def test_data_url_strips_query_fragment_userinfo_and_default_ports
+    {
+      "http://[::1]:8080/v1?a=1#b" => "http://[::1]:8080/v1",
+      "http://[::1]/v1" => "http://[::1]/v1",
+      "http://example.com:80/v1" => "http://example.com/v1",
+      "https://example.com:443/v1" => "https://example.com/v1",
+      "https://example.com/v1/?x=1" => "https://example.com/v1",
+      "https://example.com/v1?foo=bar#frag" => "https://example.com/v1",
+      "https://example.com?foo=bar#frag" => "https://example.com",
+      "https://user:pass@example.com/v1" => "https://example.com/v1"
+    }.each do |env_url, expected_base|
+      config = HireFire::Configuration.new
+      capture_logs(config)
+      ENV["HIREFIRE_DATA_URL"] = env_url
+      ingest = stub_request(:post, "#{expected_base}/metrics/ingest").to_return(status: 200)
+      lease = stub_request(:post, "#{expected_base}/metrics/lease").to_return(status: 200)
+
+      custom = HireFire::Client.new(config)
+      custom.submit_samples("[]")
+      custom.request_lease("abc123")
+
+      assert_requested ingest
+      assert_requested lease
+      assert_equal expected_base, custom.send(:base_url), env_url
+      assert_nil custom.send(:ingest_uri).userinfo, env_url
+      assert_nil custom.send(:lease_uri).userinfo, env_url
+      assert_equal "::1", custom.instance_variable_get(:@http).address if env_url.include?("[::1]")
+      WebMock.reset_executed_requests!
+    end
+  end
+
   def test_plain_http_warning_only_for_non_loopback_hosts
     log = capture_logs
     ENV["HIREFIRE_DATA_URL"] = "http://collector.example.com:8080"

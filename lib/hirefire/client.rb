@@ -179,15 +179,15 @@ module HireFire
 
     def base_url
       @base_url ||= begin
-        configured = Env["HIREFIRE_DATA_URL"]
-        url = configured ? configured.sub(/\/+\z/, "") : DEFAULT_URL
+        url = Env["HIREFIRE_DATA_URL"] || DEFAULT_URL
         uri = parse_http_url(url)
         raise Errors::RequestError, "HIREFIRE_DATA_URL must be an http or https URL with a host." unless uri
 
         if uri.scheme == "http" && !LOCAL_HOSTS.include?(uri.hostname.downcase)
           @configuration.warn_plain_http_data_url_once(uri.hostname)
         end
-        url
+        port = ":#{uri.port}" if uri.port && uri.port != uri.default_port
+        "#{uri.scheme}://#{uri.host}#{port}#{uri.path.sub(%r{/+\z}, "")}"
       end
     end
 

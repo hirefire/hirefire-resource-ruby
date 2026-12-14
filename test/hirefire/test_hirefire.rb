@@ -606,6 +606,57 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_after_fork_in_parent_does_not_reallocate_configuration_or_watch_after_concurrent_reset
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    Process.stubs(:kill).raises(Errno::EPERM)
+    HireFire.configuration
+
+    HireFire.define_singleton_method(:forked_for_a_job?) do
+      HireFire.reset
+      HireFire::Configuration.expects(:new).never
+      false
+    end
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+
+      assert_nil HireFire.instance_variable_get(:@configuration)
+      assert_nil HireFire.instance_variable_get(:@handoff_watch)
+      assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+    ensure
+      HireFire.singleton_class.send(:remove_method, :forked_for_a_job?) if HireFire.singleton_class.method_defined?(:forked_for_a_job?, false)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
+  def test_after_fork_in_parent_rechecks_handoff_eligibility_under_handoff_lock
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["DYNO"] = "web.1"
+    Process.stubs(:kill).raises(Errno::EPERM)
+    config = HireFire.configuration
+    called = false
+    config.define_singleton_method(:stop_dispatcher) { |**_| called = true }
+
+    HireFire.define_singleton_method(:forked_for_a_job?) do
+      config.mark_http_active!
+      false
+    end
+
+    with_tick(0.01) do
+      HireFire.after_fork_in_parent(4_000_000)
+
+      refute called, "parent must not stop_dispatcher after HTTP became active before acquiring HANDOFF_LOCK"
+      assert_nil HireFire.instance_variable_get(:@handoff_watch)
+      assert_empty Thread.list.select { |thread| thread.name == "hirefire-handoff" }
+    ensure
+      HireFire.singleton_class.send(:remove_method, :forked_for_a_job?) if HireFire.singleton_class.method_defined?(:forked_for_a_job?, false)
+      HireFire.reset
+      wait_until { Thread.list.none? { |thread| thread.name == "hirefire-handoff" } }
+    end
+  end
+
   def test_after_fork_in_parent_logs_stop_failure
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["DYNO"] = "web.1"

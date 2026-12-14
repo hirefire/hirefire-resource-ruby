@@ -33,7 +33,7 @@ module HireFire
 
   def after_fork_in_child
     HANDOFF_LOCK.synchronize { @handoffs = @handoff_watch = nil }
-    if configuration.prefork_web_handoff? && !forked_for_a_job? && configuration.token && !Identity.one_off?
+    if prefork_web_handoff?(configuration) && !forked_for_a_job?
       configuration.dispatcher.start
     else
       configuration.dispatcher.abandon_inherited_state!
@@ -43,11 +43,15 @@ module HireFire
   end
 
   def after_fork_in_parent(child)
-    return unless configuration.prefork_web_handoff? && configuration.token && !Identity.one_off?
+    config = configuration
+    return unless prefork_web_handoff?(config)
     return if forked_for_a_job?
 
     HANDOFF_LOCK.synchronize do
-      configuration.stop_dispatcher(flush: false)
+      current = CONFIGURATION_LOCK.synchronize { @configuration }
+      return unless current.equal?(config) && prefork_web_handoff?(current)
+
+      current.stop_dispatcher(flush: false)
       (@handoffs ||= []) << child
       @handoff_watch ||= watch_handoffs
     end
@@ -94,6 +98,10 @@ module HireFire
   private_constant :JOB_FORKERS
 
   private
+
+  def prefork_web_handoff?(config)
+    config.prefork_web_handoff? && config.token && !Identity.one_off?
+  end
 
   def forked_for_a_job?
     caller_locations.any? { |location| JOB_FORKERS.match?(location.absolute_path.to_s) }

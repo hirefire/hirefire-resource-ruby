@@ -12,6 +12,7 @@ module HireFire
       Errno::ECONNRESET,
       Errno::ECONNABORTED,
       Errno::EPIPE,
+      OpenSSL::SSL::SSLError,
       Net::HTTPBadResponse,
       Net::ProtocolError
     ].freeze

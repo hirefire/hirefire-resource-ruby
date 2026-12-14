@@ -149,16 +149,21 @@ class HireFire::ClientTest < Minitest::Test
       Errno::ECONNRESET.new,
       Errno::ECONNABORTED.new,
       Errno::EPIPE.new,
+      OpenSSL::SSL::SSLError.new("SSL_read: unexpected eof while reading"),
       Net::HTTPBadResponse.new("bad response"),
       Net::ProtocolError.new("protocol error")
     ].each do |error|
       fresh = HireFire::Client.new(HireFire.configuration)
       stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
       fresh.submit_samples("[]")
+      prior = fresh.instance_variable_get(:@http)
 
-      stub_request(:post, "https://data.hirefire.io/metrics/ingest")
+      WebMock.reset_executed_requests!
+      retry_req = stub_request(:post, "https://data.hirefire.io/metrics/ingest")
         .to_raise(error).then.to_return(status: 200)
       assert fresh.submit_samples("[]").ok?, error.class.name
+      assert_requested retry_req, times: 2
+      refute_same prior, fresh.instance_variable_get(:@http)
     end
 
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
@@ -171,9 +176,13 @@ class HireFire::ClientTest < Minitest::Test
   end
 
   def test_does_not_retry_cold_or_non_stale_failures
-    stub_request(:post, "https://data.hirefire.io/metrics/ingest")
-      .to_raise(Errno::ECONNRESET).then.to_return(status: 200)
-    assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
+    [Errno::ECONNRESET.new, OpenSSL::SSL::SSLError.new("certificate verify failed")].each do |error|
+      WebMock.reset_executed_requests!
+      cold = stub_request(:post, "https://data.hirefire.io/metrics/ingest")
+        .to_raise(error).then.to_return(status: 200)
+      assert_raises(HireFire::Errors::RequestError) { HireFire::Client.new(HireFire.configuration).submit_samples("[]") }
+      assert_requested cold, times: 1
+    end
 
     stub_request(:post, "https://data.hirefire.io/metrics/ingest").to_return(status: 200)
     client.submit_samples("[]")

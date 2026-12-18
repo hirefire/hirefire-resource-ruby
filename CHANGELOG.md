@@ -15,7 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `job_queue_working` macro and `skip_working: true` option on `job_queue_size` for Sidekiq, Solid Queue, Resque, Delayed Job, Que, Good Job, and Queue Classic (1.x supported `skip_working` on Sidekiq only).
 - `min_priority` and `max_priority` options on Delayed Job `job_queue_size` and `job_queue_latency`.
 - `connection:` and `reuse_connection:` options on `HireFire::Macro::Bunny.job_queue_size`, plus `HIREFIRE_BUNNY_URL` and `HIREFIRE_AMQP_URL` for UI-configured Bunny sampling.
-- Support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job, and declare `logger` as a runtime dependency for Ruby 3.5+ and 4.0.
+- Support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
+- Runtime dependency on `logger` for Ruby 3.5+ and 4.0.
 
 ### Changed
 
@@ -26,7 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Breaking: Deprecated `.queue` and Sidekiq `.latency` methods alias `job_queue_size` and `job_queue_latency` (legacy options such as Delayed Job `mapper:` and Bunny `durable:` or `x-max-priority:` are ignored, Resque `.queue` includes due delayed jobs, and Sidekiq `.latency` includes due scheduled and retry jobs).
 - Solid Queue and Good Job (4.8+ with `enable_pauses`) exclude waiting jobs in paused queues while still counting running jobs, and Solid Queue excludes expired concurrency-blocked jobs.
 - Bunny `job_queue_size` counts missing queues as `0` with a one-time warning instead of raising.
-- On Rails, `config.logger` defaults to `Rails.logger` when unset, validation errors use `HireFire::Errors::MissingSamplerError`, `HireFire::Errors::DuplicateDynoError`, and `HireFire::Errors::SampleIncompleteError`, and invalid process names raise `ArgumentError`.
+- On Rails, `config.logger` defaults to `Rails.logger` when unset.
+- Validation errors use `HireFire::Errors::MissingSamplerError`, `HireFire::Errors::DuplicateDynoError`, and `HireFire::Errors::SampleIncompleteError`, and invalid process names raise `ArgumentError`.
 
 ### Deprecated
 
@@ -42,10 +44,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Forked web processes (such as Puma `fork_worker`) now report Request Queue Time instead of retaining samples in memory, and duplicate `HireFire::Middleware` instances measure each request once.
-- Bounded Redis and Lua scans and connection timeouts across Sidekiq, Resque, and Bunny (5-second Bunny timeout, removed `KEYS` scans in Resque and Sidekiq `server: true`, and capped large Sidekiq and Resque scans so huge queues do not stall Redis or workers). Over-budget Sidekiq working and Resque delayed and worker reads raise `HireFire::Errors::SampleIncompleteError`.
-- Good Job latency sorting for immediate jobs, compatibility with Good Job 3.0 to 3.15, and inclusion of jobs whose worker died mid-run.
-- Resque excludes jobs from workers with expired heartbeats, and Que latency uses the database clock to prevent negative values from clock skew.
+- Forked web processes (such as Puma `fork_worker`) report Request Queue Time instead of retaining samples in memory.
+- Duplicate `HireFire::Middleware` instances measure each request once.
+- Sidekiq and Resque replace blocking `KEYS` scans (Resque and Sidekiq `server: true`) and cap large Redis and Lua scans so huge queues do not stall Redis or workers; over-budget Sidekiq working and Resque delayed or worker reads raise `HireFire::Errors::SampleIncompleteError`.
+- Bunny sampling sets a 5-second connection timeout.
+- Good Job sampling fixes latency sorting for immediate jobs, supports Good Job 3.0 to 3.15, and counts jobs whose worker died mid-run.
+- Resque excludes jobs from workers with expired heartbeats.
+- Que latency uses the database clock to prevent negative values from clock skew.
 - Sidekiq latency and `server: true` handle malformed or future timestamps safely instead of failing the sample.
 
 ## [1.0.8] - 2025-08-04

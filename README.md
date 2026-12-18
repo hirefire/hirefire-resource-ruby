@@ -1,6 +1,6 @@
 # HireFire Integration Library for Ruby
 
-Ruby integration library for [HireFire] autoscaling. Collects HTTP request queue time, CPU activity, and job queue metrics (queue size, queue latency, and running jobs) and reports them to HireFire.
+Collects HTTP request queue time, CPU activity, and job queue metrics (size, latency, and running jobs) from Ruby applications and reports them to [HireFire] for autoscaling.
 
 **Metrics collected:**
 
@@ -35,7 +35,7 @@ Hanami 3 requires Ruby 3.3+. The test suite runs against the newest release of e
 
 **Documentation:**
 
-Setup instructions for supported web frameworks and worker libraries are provided in the HireFire UI. Release notes and breaking changes live in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-ruby/blob/master/CHANGELOG.md).
+Setup instructions for each supported web framework and worker library are in the HireFire UI. Release notes and breaking changes are in [CHANGELOG.md](https://github.com/hirefire/hirefire-resource-ruby/blob/master/CHANGELOG.md).
 
 ## Development
 
@@ -47,14 +47,14 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Te
 
 ## Release
 
-A release is a tag on `master`, and Continuous Integration builds, checks, and publishes the gem. A release candidate takes the same steps with a prerelease version.
+Releases are published by pushing a git tag on `master`. A release candidate follows the same steps with a prerelease version.
 
 1. Update `HireFire::VERSION` in `lib/hirefire/version.rb` (release candidate: RubyGems form, e.g. `2.0.0.rc1`).
 2. Run `bundle install` so `Gemfile.lock` matches the new gem version.
-3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0.rc1] - 2026-12-10`) and add a fresh empty `## [Unreleased]` above it. After a release candidate, move what `## [Unreleased]` gained into the section of the candidate and rename that heading, so that one section holds every change of the release.
+3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the exact version and today's date, e.g. `## [2.0.0.rc1] - 2026-12-10`) and add a new empty `## [Unreleased]` above it. For a later candidate or the final release, merge any new `[Unreleased]` entries into the candidate section and rename its heading so the release stays in one section.
 4. Commit the changes on a branch, push it, and merge a pull request into `master`.
-5. On `master`, create a `git tag` matching the new version (e.g. `v2.0.0` or `v2.0.0.rc1`). The publish job requires the tag to point at the tip of `origin/master`, so land nothing on `master` until the job has finished.
-6. Push the new git tag. Continuous Integration builds, verifies, and publishes the gem. Prereleases are not installed by default (`gem install` needs `--pre` or a pin).
+5. On `master`, create a `git tag` matching the new version (e.g. `v2.0.0` or `v2.0.0.rc1`). The publish job checks that the tag points to the tip of `origin/master`, so do not merge anything else to `master` until the job finishes.
+6. Push the tag. CI builds, checks, and publishes the gem. Prereleases are not installed by default (`gem install` needs `--pre` or a pin).
 
 ## License
 

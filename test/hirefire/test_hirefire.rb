@@ -15,8 +15,10 @@ class HireFireTest < Minitest::Test
   end
 
   def test_configure_yields_configuration
-    config = HireFire.configure { |config| config }
-    assert_equal config, HireFire.configuration
+    yielded = nil
+    returned = HireFire.configure { |config| yielded = config }
+    assert_same HireFire.configuration, yielded
+    assert_same HireFire.configuration, returned
   end
 
   def test_two_threads_that_ask_for_the_configuration_at_once_get_the_same_one
@@ -45,8 +47,10 @@ class HireFireTest < Minitest::Test
   end
 
   def test_configure_yields_configuration_backwards_compatible
-    config = HireFire::Resource.configure { |config| config }
-    assert_equal config, HireFire::Resource.configuration
+    yielded = nil
+    returned = HireFire::Resource.configure { |config| yielded = config }
+    assert_same HireFire::Resource.configuration, yielded
+    assert_same HireFire::Resource.configuration, returned
   end
 
   def test_configure_starts_dispatcher_when_token_is_set
@@ -257,11 +261,16 @@ class HireFireTest < Minitest::Test
     assert_includes log.string, "[HireFire] After-fork restart failed: RuntimeError: spawn failed"
   end
 
-  def test_after_daemonizing_the_dispatcher_starts_again_only_when_it_ran_before
+  def test_after_daemonizing_the_dispatcher_starts_again_when_it_ran_before
     HireFire::Dispatcher.any_instance.expects(:start).once
 
-    HireFire.after_daemon(false)
     HireFire.after_daemon(true)
+  end
+
+  def test_after_daemonizing_does_not_start_the_dispatcher_when_it_was_not_running
+    HireFire::Dispatcher.any_instance.expects(:start).never
+
+    HireFire.after_daemon(false)
   end
 
   def test_a_failed_start_after_daemonizing_is_logged_and_does_not_raise

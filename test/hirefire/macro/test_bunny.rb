@@ -772,6 +772,36 @@ class HireFire::Macro::BunnyTest < Minitest::Test
     end
   end
 
+  def test_malformed_amqp_url_errors_do_not_expose_credentials
+    [
+      "my_user:secret@host:5672",
+      "amqp://user:my secret@host:5672",
+      "amqp://user:sec\nret@host:5672",
+      "amqp://user:s@cret@host:5672"
+    ].each do |url|
+      error = assert_raises(URI::InvalidURIError, url.inspect) do
+        HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: url)
+      end
+      assert_equal "AMQP URL is invalid.", error.message
+      refute_includes error.message, "secret"
+      refute_includes HireFire::Log.format_error(error), "secret"
+    end
+  end
+
+  def test_multi_segment_amqp_path_error_redacts_credentials
+    error = assert_raises(ArgumentError) do
+      HireFire::Macro::Bunny.job_queue_size(:default, amqp_url: "amqp://user:secret@host:5672/a/b")
+    end
+    refute_includes error.message, "secret"
+    assert_includes error.message, "amqp://***@host:5672/a/b"
+  end
+
+  def test_plan_source_redacts_schemeless_and_protocol_relative_urls
+    assert_equal "***@host:5672", HireFire::Macro::Bunny.plan_source(amqp_url: "default:secret@host:5672")
+    assert_equal "//***@host:5672/vhost", HireFire::Macro::Bunny.plan_source(amqp_url: "//user:secret@host:5672/vhost")
+    assert_equal "amqp://***@host:5672/vhost", HireFire::Macro::Bunny.plan_source(amqp_url: "amqp://user:my secret@host:5672/vhost")
+  end
+
   def test_release_without_a_reused_connection_does_nothing
     HireFire::Macro::Bunny.release
     HireFire::Macro::Bunny.release

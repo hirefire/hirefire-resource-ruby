@@ -71,16 +71,32 @@ class HireFire::LogTest < Minitest::Test
   def test_address_hides_credentials_and_drops_the_query_and_fragment
     {
       "amqps://user:secret@rabbit.example/vhost" => "amqps://***@rabbit.example/vhost",
+      "rediss://user:secret@redis.example:6380/1" => "rediss://***@redis.example:6380/1",
       "redis://:secret@host/0?password=other#x" => "redis://***@host/0",
       "redis://:pa?ss#wo@host/0" => "redis://***",
       "postgres://db.example/app?password=secret" => "postgres://db.example/app",
       "redis://host\n:6379" => 'redis://host\n:6379',
+      "redis://user:pass@host:6379/0" => "redis://***@host:6379/0",
       "redis://user:my secret@host:6379/0" => "redis://***@host:6379/0",
       "redis://user:p\nSECRET@host:6379/0" => "redis://***@host:6379/0",
+      "redis://user:p\t\r\nSECRET@host:6379/0?password=other#frag" => "redis://***@host:6379/0",
       "redis://user:my secret@host:6379/0?token=a b#frag" => "redis://***@host:6379/0",
-      "redis://user:pa?ss word@host:6379/0" => "redis://***"
+      "redis://:pa?my secret@host/0" => "redis://***",
+      "redis://user:pa?ss word@host:6379/0" => "redis://***",
+      "default:s3cret@redis.example:6379" => "***@redis.example:6379",
+      "//user:pass@redis.example:6379/0" => "//***@redis.example:6379/0",
+      "//user:pass@host/0?secret=1" => "//***@host/0",
+      "user:p@ss@host:6379?password=1" => "***@host:6379",
+      "default:pa?ss@redis.example:6379" => "***",
+      "//default:pa?ss@redis.example:6379" => "//***",
+      "default:s3cret@host:6379?next=https://other" => "***@host:6379",
+      "//user:pass@host:6379/0?next=http://other" => "//***@host:6379/0",
+      "user:my secret@host:6379/0" => "***@host:6379/0",
+      "//user:my secret@host:6379/0" => "//***@host:6379/0",
+      "host:6379" => "host:6379",
+      "//host:6379/0" => "//host:6379/0"
     }.each do |url, expected|
-      assert_equal expected, HireFire::Log.address(url)
+      assert_equal expected, HireFire::Log.address(url), url.inspect
     end
   end
 

@@ -9,7 +9,8 @@ module HireFire
     UNPRINTABLE = /[\p{C}\p{Z}&&[^ ]]/
     SHORT_ESCAPES = {"\n" => '\n', "\r" => '\r', "\t" => '\t'}.freeze
     UNSHOWN = "an error that cannot be shown (%s)"
-    private_constant :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN
+    ADDRESS_PREFIX = %r{\A(?:[A-Za-z][A-Za-z0-9+.-]*://|//)}
+    private_constant :UNPRINTABLE, :SHORT_ESCAPES, :UNSHOWN, :ADDRESS_PREFIX
 
     class Once
       LIMIT = 256
@@ -58,7 +59,9 @@ module HireFire
     end
 
     def address(url)
-      one_line(hide_url(utf8(url.to_s)))[/\A[^?#]*/]
+      text = utf8(url.to_s)
+      rest = text[ADDRESS_PREFIX]&.length || 0
+      one_line(hide_from(text, rest)[/\A[^?#]*/])
     end
 
     def safe(logger, level, message)
@@ -81,7 +84,10 @@ module HireFire
       start = run.index("://")
       return run unless start
 
-      rest = start + 3
+      hide_from(run, start + 3)
+    end
+
+    def hide_from(run, rest)
       query = run.index(/[?#]/, rest)
       stop = query || run.size
       return "#{run[0, rest]}***" if run.index("@", stop)

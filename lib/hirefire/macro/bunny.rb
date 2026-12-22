@@ -138,15 +138,29 @@ module HireFire
       end
 
       def acquire_connection(amqp_url)
+        url = resolve_amqp_url(amqp_url)
         session = nil
-        session = ::Bunny.new(
-          resolve_amqp_url(amqp_url),
-          SAMPLE_CONNECTION_OPTIONS.merge(session_error_handler: SessionErrors)
-        )
+        session = build_session(url)
         session.start
         session
       rescue
         close_connection(session)
+        raise
+      end
+
+      def build_session(url)
+        ::Bunny.new(
+          url,
+          SAMPLE_CONNECTION_OPTIONS.merge(session_error_handler: SessionErrors)
+        )
+      rescue URI::InvalidURIError
+        raise URI::InvalidURIError, "AMQP URL is invalid."
+      rescue ArgumentError => error
+        if error.message.include?("has multiple-segment path")
+          raise ArgumentError, "#{Log.address(url)} has multiple-segment path; please percent-encode any slashes in the vhost name."
+        elsif error.message.include?("invalid %-encoding")
+          raise ArgumentError, "AMQP URL has invalid percent-encoding."
+        end
         raise
       end
 

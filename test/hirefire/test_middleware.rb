@@ -327,6 +327,35 @@ class HireFire::MiddlewareTest < Minitest::Test
     assert_includes log.string, "[HireFire] Middleware error: an error that cannot be shown ("
   end
 
+  def test_failing_stdout_does_not_skip_request_queue_time_sampling_and_logs_once
+    ENV["DYNO"] = "web.1"
+    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+    HireFire.configure { |config| config.log_queue_metrics = true }
+    HireFire.configuration.dispatcher.expects(:start).twice
+    log = capture_logs
+    broken_stdout = Object.new
+    broken_stdout.define_singleton_method(:write) { |*| raise IOError, "closed stream" }
+    broken_stdout.define_singleton_method(:puts) { |*| raise IOError, "closed stream" }
+
+    Timecop.freeze(Time.at(1_700_000_001)) do
+      2.times do
+        original_stdout = $stdout
+        status, _headers, body = begin
+          $stdout = broken_stdout
+          @middleware.call(Rack::MockRequest.env_for("/", "HTTP_X_REQUEST_START" => "1700000000000"))
+        ensure
+          $stdout = original_stdout
+        end
+        assert_equal 200, status
+        assert_equal ["Hello"], body.enum_for(:each).to_a
+      end
+      assert_equal({1_700_000_001 => {sum: 2000.0, count: 2}}, HireFire.configuration.buffer.flush.dig("web", "rqt"))
+    end
+
+    assert HireFire.configuration.rqt_enabled?
+    assert_equal 1, log.string.scan("[HireFire] Middleware error: IOError: closed stream").size
+  end
+
   def test_raising_logger_does_not_break_request_and_app_errors_propagate
     enable_web_sampling
     raising_logger = Object.new

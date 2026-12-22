@@ -52,16 +52,22 @@ module HireFire
       request_queue_time = calculate_request_queue_time(request_start)
       return unless request_queue_time
 
-      log_request_queue_time(request_queue_time) if configuration.log_queue_metrics
+      log_request_queue_time(request_queue_time, configuration) if configuration.log_queue_metrics
       configuration.sample_request_queue_time(request_queue_time) if sampling
     rescue => e
-      configuration.once.log(:error, :middleware_error, e.class) do
-        "[HireFire] Middleware error: #{Log.format_error(e)}"
-      end
+      log_middleware_error(configuration, e)
     end
 
-    def log_request_queue_time(request_queue_time)
+    def log_request_queue_time(request_queue_time, configuration)
       puts "[hirefire:router] queue=#{request_queue_time}ms"
+    rescue => e
+      log_middleware_error(configuration, e)
+    end
+
+    def log_middleware_error(configuration, error)
+      configuration.once.log(:error, :middleware_error, error.class) do
+        "[HireFire] Middleware error: #{Log.format_error(error)}"
+      end
     end
 
     def present_header(value)

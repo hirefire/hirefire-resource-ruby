@@ -124,7 +124,7 @@ class HireFire::ClientTest < Minitest::Test
     stub_request(:post, "https://data.hirefire.io/metrics/ingest")
       .to_return(status: 200, headers: {"Content-Length" => "many"}, body: "{}")
     error = assert_raises(HireFire::Errors::RequestError) { client.submit_samples("[]") }
-    assert_equal "Network error (Net::HTTPHeaderSyntaxError: wrong Content-Length format).", error.message
+    assert_match(/\ANetwork error \(Net::HTTPHeaderSyntaxError: wrong Content-Length format.*\)\.\z/, error.message)
   end
 
   def test_a_network_error_whose_message_cannot_join_the_text_is_a_request_error

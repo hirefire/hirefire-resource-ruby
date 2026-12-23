@@ -30,10 +30,10 @@ class HireFire::EnvTest < Minitest::Test
   end
 
   def test_a_value_that_arrives_as_binary_text_is_read_as_utf8
-    ENV.stubs(:[]).with(NAME).returns("caf\xC3\xA9 ".b)
-
-    assert_equal "café", HireFire::Env[NAME]
-    assert_equal Encoding::UTF_8, HireFire::Env[NAME].encoding
+    with_const(HireFire::Env, :ENV, {NAME => "caf\xC3\xA9 ".b}) do
+      assert_equal "café", HireFire::Env[NAME]
+      assert_equal Encoding::UTF_8, HireFire::Env[NAME].encoding
+    end
   end
 
   def test_clean_reads_a_given_value_the_way_a_variable_is_read

@@ -105,7 +105,7 @@ module HireFire
       end
 
       def pauses_supported?
-        ::GoodJob.configuration.respond_to?(:enable_pauses) && good_job_class.respond_to?(:exclude_paused)
+        good_job_class.respond_to?(:exclude_paused) && ::GoodJob.configuration.respond_to?(:enable_pauses)
       end
 
       def any_paused?

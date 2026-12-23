@@ -475,6 +475,16 @@ class HireFire::Macro::GoodJobTest < Minitest::Test
     assert_equal 0, reads
   end
 
+  if Gem::Version.new(::GoodJob::VERSION) < Gem::Version.new("4.8.0")
+    def test_sampling_does_without_the_configuration_that_good_job_has_since_3_4
+      BasicJob.perform_later
+      ::GoodJob.stubs(:configuration).raises(NoMethodError, "undefined method 'configuration' for module GoodJob")
+
+      assert_equal 1, HireFire::Macro::GoodJob.job_queue_size
+      assert_in_delta 0, HireFire::Macro::GoodJob.job_queue_latency, LATENCY_DELTA
+    end
+  end
+
   if Gem::Version.new(::GoodJob::VERSION) >= Gem::Version.new("4.8.0")
     def test_a_paused_queue_leaves_its_waiting_jobs_out
       with_pauses do

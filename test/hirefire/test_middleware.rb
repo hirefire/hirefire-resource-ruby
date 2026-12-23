@@ -328,8 +328,7 @@ class HireFire::MiddlewareTest < Minitest::Test
   end
 
   def test_failing_stdout_does_not_skip_request_queue_time_sampling_and_logs_once
-    ENV["DYNO"] = "web.1"
-    ENV["HIREFIRE_TOKEN"] = "SOME_TOKEN"
+    enable_web_sampling
     HireFire.configure { |config| config.log_queue_metrics = true }
     HireFire.configuration.dispatcher.expects(:start).twice
     log = capture_logs

@@ -13,9 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Automatic Request Queue Time and CPU Activity collection without `config.dyno(:web)` (CPU Activity is a new metric), plus `HIREFIRE_SERVICE_NAME` to override the detected process name.
 - Automatic boot on Rails via `HireFire::Railtie` (outside `rails console`), plus `HireFire.boot`, `HireFire.reset`, and `config.token` to set the token in code (1.x read only `HIREFIRE_TOKEN`).
 - `job_queue_working` macro and `skip_working: true` option on `job_queue_size` for Sidekiq, Solid Queue, Resque, Delayed Job, Que, Good Job, and Queue Classic (1.x supported `skip_working` on Sidekiq only).
-- `min_priority` and `max_priority` options on Delayed Job `job_queue_size` and `job_queue_latency`.
 - `connection:` and `reuse_connection:` options on `HireFire::Macro::Bunny.job_queue_size`, plus `HIREFIRE_BUNNY_URL` and `HIREFIRE_AMQP_URL` for UI-configured Bunny sampling.
 - Official support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
+- `min_priority` and `max_priority` options on Delayed Job `job_queue_size` and `job_queue_latency`.
 - Runtime dependency on `logger`, which is no longer a default gem in Ruby 4.0.
 
 ### Changed
@@ -36,13 +36,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Breaking: Resque `job_queue_size` raises `HireFire::Errors::SampleIncompleteError` when it reads 50,000 running jobs, or 50,000 due delayed jobs with queue names, or when either read takes 2 seconds (1.x had no limit).
 - Breaking: Sidekiq `job_queue_size` ignores `max_scheduled:` when called without queue names and without `server: true` (1.x applied the cap), and `max_scheduled: 0` with `server: true` counts zero scheduled jobs instead of disabling the cap.
 - Breaking: The deprecated `.queue` macros and Sidekiq `.latency` return what `job_queue_size` and `job_queue_latency` return: Resque `.queue` includes due delayed jobs, Sidekiq `.latency` includes due scheduled and retry jobs, Queue Classic `.queue` excludes jobs scheduled for later, and Bunny `.queue` raises `HireFire::Errors::MissingQueueError` without queue names (1.x returned `0`). Delayed Job `mapper:` and Bunny `durable:` and `x-max-priority:` are ignored. The aliases stay through 2.x.
+- Breaking: Requests to HireFire connect directly even when `http_proxy` is set (1.x sent them through the proxy). Apps that reach the internet only through a proxy must allow direct connections to `data.hirefire.io`.
 - Bunny `job_queue_size` counts missing queues as `0` with a one-time warning instead of raising.
 - On Rails, `config.logger` defaults to `Rails.logger` when unset.
 
 ### Deprecated
 
-- `config.log_queue_metrics = true` is deprecated (still emits `[hirefire:router] queue=<N>ms` for Logplex Queue Time). Migrate to HireFire Request Queue Time with `HIREFIRE_TOKEN` and remove the flag.
 - Bare `config.dyno(:web)` without a block is deprecated and does nothing, since Request Queue Time is sampled automatically from HTTP traffic.
+- `config.log_queue_metrics = true` is deprecated (still emits `[hirefire:router] queue=<N>ms` for Logplex Queue Time). Migrate to HireFire Request Queue Time with `HIREFIRE_TOKEN` and remove the flag.
 
 ### Removed
 
@@ -50,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support for Ruby 2.7 to 3.1 (`required_ruby_version` is now `>= 3.2.0`).
 - Support for Sidekiq 6 and Que 0, on which the macros now raise errors.
 - Official support for Good Job 2, Solid Queue 0, Mongoid 8 for Delayed Job, and web frameworks before Rails 7, Sinatra 3, and Hanami 2.
-- `HireFire::Utility`, `HireFire::Macro::Bunny::ConnectionError`, and `HireFire.configuration=`.
+- `HireFire.configuration=` and `HireFire::Macro::Bunny::ConnectionError`.
 
 ### Fixed
 

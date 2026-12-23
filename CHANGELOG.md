@@ -8,31 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Push-based metric collection: web, CPU, and job metrics are pushed to HireFire (`data.hirefire.io`) instead of answering inbound HTTP polls.
+- Push-based job queue metrics: apps send them to HireFire (`data.hirefire.io`) instead of answering inbound HTTP polls (1.x pushed only request queue time).
 - Automatic sampling for worker libraries configured in the HireFire UI without requiring a `config.dyno` block.
-- Automatic Request Queue Time and CPU Activity collection without `config.dyno(:web)`, plus `HIREFIRE_SERVICE_NAME` to override the detected process name.
+- Automatic Request Queue Time and CPU Activity collection without `config.dyno(:web)` (CPU Activity is a new metric), plus `HIREFIRE_SERVICE_NAME` to override the detected process name.
 - Automatic boot on Rails via `HireFire::Railtie` (outside `rails console`), plus `HireFire.boot`, `HireFire.reset`, and `config.token` to set the token in code (1.x read only `HIREFIRE_TOKEN`).
 - `job_queue_working` macro and `skip_working: true` option on `job_queue_size` for Sidekiq, Solid Queue, Resque, Delayed Job, Que, Good Job, and Queue Classic (1.x supported `skip_working` on Sidekiq only).
 - `min_priority` and `max_priority` options on Delayed Job `job_queue_size` and `job_queue_latency`.
 - `connection:` and `reuse_connection:` options on `HireFire::Macro::Bunny.job_queue_size`, plus `HIREFIRE_BUNNY_URL` and `HIREFIRE_AMQP_URL` for UI-configured Bunny sampling.
-- Support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
+- Official support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
 - Runtime dependency on `logger`, which is no longer a default gem in Ruby 4.0.
 
 ### Changed
 
 - Breaking: Metrics are sent over HTTPS to `data.hirefire.io` from every web and worker process that collects them (1.x sent request queue time to `logdrain.hirefire.io` and answered inbound polls). Apps with restricted outbound traffic must allow `data.hirefire.io`.
+- Breaking: Every app needs its own `HIREFIRE_TOKEN`. Apps now send their job queue metrics themselves, so a staging app or local environment with the token of production can report its queues as those of production (1.x polled only the app's own domain).
 - Breaking: `config.dyno` blocks run on a background thread in one process at a time (including workers), must return a non-negative number or plain numeric string, and allow only one block per case-insensitive dyno name (duplicates raise `HireFire::Errors::DuplicateDynoError`).
+- Breaking: `config.dyno` raises `HireFire::Errors::MissingSamplerError` without a block (1.x raised `HireFire::Worker::MissingDynoBlockError`), and `ArgumentError` for a blank name or one over 128 bytes (1.x raised `HireFire::Worker::InvalidDynoNameError` and allowed 63 characters).
 - Breaking: Request queue times above 60 seconds are clamped to 60 seconds instead of passing through uncapped.
-- Breaking: Empty or blank queue names (such as `""` or `nil`) are ignored instead of matching a queue named `""`; macros that allow empty arguments sample all queues when only blank names are given (1.x returned `0`), and Bunny raises `HireFire::Errors::MissingQueueError`.
-- Breaking: Good Job `job_queue_size` now includes running jobs by default (pass `skip_working: true` for waiting jobs only).
-- Breaking: Delayed Job, Que, and Queue Classic `job_queue_latency` now measure waiting jobs only (1.x included running jobs).
-- Breaking: Sidekiq `job_queue_size` and `job_queue_latency` stop scanning due scheduled and retry sets after 50,000 entries or 2 seconds (10,000 entries with `server: true`), counting unwalked due jobs toward size and using the stopped entry for latency when no matching job appeared earlier (1.x scanned every due entry).
-- Breaking: Sidekiq `job_queue_size` ignores `max_scheduled:` when called without queue names on client lookups (1.x applied the cap), and `max_scheduled: 0` with `server: true` counts zero scheduled jobs instead of disabling the cap.
-- Breaking: Sidekiq working-job reads stop after 20,000 jobs or 2 seconds and raise `HireFire::Errors::SampleIncompleteError` instead of returning a count; Resque delayed and worker reads stop after 50,000 jobs or 2 seconds and raise `HireFire::Errors::SampleIncompleteError` (1.x had no limit).
-- Breaking: Deprecated `.queue` and Sidekiq `.latency` aliases remain silently through 2.x and forward to `job_queue_size` and `job_queue_latency` (legacy options such as Delayed Job `mapper:` and Bunny `durable:` or `x-max-priority:` are ignored, Resque `.queue` includes due delayed jobs, Sidekiq `.latency` includes due scheduled and retry jobs, Queue Classic `.queue` excludes future scheduled jobs, and Bunny `.queue` without queue names raises `HireFire::Errors::MissingQueueError` instead of returning `0`).
-- Breaking: Solid Queue `job_queue_size` counts running jobs in paused queues (1.x excluded paused queues completely), and `job_queue_size` and `job_queue_latency` exclude expired concurrency-blocked jobs.
-- Breaking: Good Job `job_queue_size` and `job_queue_latency` exclude waiting jobs in paused queues on Good Job 4.8+ with `enable_pauses`, while still counting running jobs.
-- Breaking: `HireFire::Worker::MissingDynoBlockError` is replaced by `HireFire::Errors::MissingSamplerError`, and `HireFire::Worker::InvalidDynoNameError` is replaced by `ArgumentError`.
+- Breaking: Request Queue Time is an average instead of a 95th percentile. Each process sends the average and count of its requests per second (1.x sent the queue time of every request), and HireFire scales on the average of the last 10 seconds. Most apps read lower values, so thresholds may need to be lowered.
+- Breaking: Blank queue names (such as `""` or `nil`) are ignored. When only blank names are given, Bunny raises `HireFire::Errors::MissingQueueError` and all other macros sample every queue (1.x returned `0`).
+- Breaking: Good Job `job_queue_size` includes running jobs by default (pass `skip_working: true` for waiting jobs only).
+- Breaking: Delayed Job, Que, and Queue Classic `job_queue_latency` measure waiting jobs only (1.x included running jobs).
+- Breaking: Good Job `job_queue_size` and `job_queue_latency` exclude waiting jobs paused by queue, job class, or label on Good Job 4.8+ with `enable_pauses`. Running jobs still count toward the size.
+- Breaking: Solid Queue `job_queue_size` counts running jobs in paused queues (1.x left paused queues out completely), and `job_queue_size` and `job_queue_latency` exclude jobs whose concurrency block has expired (1.x included them).
+- Breaking: Sidekiq `job_queue_size` and `job_queue_latency` with queue names stop reading due scheduled and retry jobs after 50,000 entries or 2 seconds per set (10,000 entries with `server: true`). All remaining due jobs then count toward the size, and the latency is that of the first unread entry unless an earlier job matched (1.x had no limit).
+- Breaking: Sidekiq `job_queue_size` with queue names raises `HireFire::Errors::SampleIncompleteError` when more than 20,000 jobs are running or reading them takes 2 seconds, unless `server: true` or `skip_working: true` is passed (1.x had no limit).
+- Breaking: Resque `job_queue_size` raises `HireFire::Errors::SampleIncompleteError` when it reads 50,000 running jobs, or 50,000 due delayed jobs with queue names, or when either read takes 2 seconds (1.x had no limit).
+- Breaking: Sidekiq `job_queue_size` ignores `max_scheduled:` when called without queue names and without `server: true` (1.x applied the cap), and `max_scheduled: 0` with `server: true` counts zero scheduled jobs instead of disabling the cap.
+- Breaking: The deprecated `.queue` macros and Sidekiq `.latency` return what `job_queue_size` and `job_queue_latency` return: Resque `.queue` includes due delayed jobs, Sidekiq `.latency` includes due scheduled and retry jobs, Queue Classic `.queue` excludes jobs scheduled for later, and Bunny `.queue` raises `HireFire::Errors::MissingQueueError` without queue names (1.x returned `0`). Delayed Job `mapper:` and Bunny `durable:` and `x-max-priority:` are ignored. The aliases stay through 2.x.
 - Bunny `job_queue_size` counts missing queues as `0` with a one-time warning instead of raising.
 - On Rails, `config.logger` defaults to `Rails.logger` when unset.
 
@@ -45,19 +48,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Polling endpoints `GET /hirefire/:token/info` and `GET /hirefire`.
 - Support for Ruby 2.7 to 3.1 (`required_ruby_version` is now `>= 3.2.0`).
-- Official support for Sidekiq 6, Good Job 2, Que 0, Solid Queue 0, and Mongoid 8 for Delayed Job (web framework support starts at Rails 7, Sinatra 3, and Hanami 2).
+- Support for Sidekiq 6 and Que 0, on which the macros now raise errors.
+- Official support for Good Job 2, Solid Queue 0, Mongoid 8 for Delayed Job, and web frameworks before Rails 7, Sinatra 3, and Hanami 2.
 - `HireFire::Utility`, `HireFire::Macro::Bunny::ConnectionError`, and `HireFire.configuration=`.
 
 ### Fixed
 
-- Forked web processes (such as Puma `fork_worker`) report Request Queue Time instead of retaining samples in memory.
 - Duplicate `HireFire::Middleware` instances measure each request once.
+- Forked web processes (such as Puma `fork_worker`) report Request Queue Time instead of retaining samples in memory.
+- Sidekiq `job_queue_latency` is correct on Sidekiq 8 for jobs that Sidekiq 7 enqueued, and no longer negative for jobs with a future timestamp.
+- Sidekiq `job_queue_latency`, and `job_queue_size` with `server: true`, no longer fail on malformed jobs.
 - Sidekiq `server: true` and Resque replace blocking `KEYS` scans so large Redis instances do not stall.
-- Bunny sampling sets a 5-second connection timeout.
+- Resque `job_queue_size` excludes jobs of workers with an expired heartbeat.
 - Good Job sampling fixes latency sorting for immediate jobs, supports Good Job 3.0 to 3.15, and counts jobs whose worker died mid-run.
-- Resque excludes jobs from workers with expired heartbeats.
-- Que latency uses the database clock to prevent negative values from clock skew.
-- Sidekiq latency and `server: true` handle malformed or future timestamps safely instead of failing the sample.
+- Que `job_queue_latency` uses the database clock to prevent negative values from clock skew.
+- Bunny sampling sets 5-second timeouts on the connections that it opens.
 
 ## [1.0.8] - 2025-08-04
 
@@ -93,6 +98,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add support for `good_job ~> 4`, for the `job_queue_size`, `job_queue_latency` and `queue` (deprecated) macros.
 
+### Changed
+
+- `HireFire::Macro::GoodJob.job_queue_size` and `job_queue_latency` no longer include running jobs.
+
 ## [1.0.3] - 2024-05-23
 
 ### Added
@@ -119,7 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add a configurable logger option, defaulting to `Logger.new($stdout)`.
 - Introduce `dyno(:web)` for the new `HireFire - Request Queue Time` autoscaling strategy.
 - Add SolidQueue support (`.job_queue_size`, `.job_queue_latency`).
-- Add `.job_queue_size` / `.job_queue_latency` macros across all adapters (Sidekiq, GoodJob, Delayed::Job, Bunny, Resque, Que, QC), replacing the deprecated `.queue` / `.latency`.
+- Add the `.job_queue_size` macro to all adapters (Sidekiq, GoodJob, Delayed::Job, Bunny, Resque, Que, QC) and the `.job_queue_latency` macro to all but Bunny and Resque, replacing the deprecated `.queue` / `.latency`.
 - `HireFire::Macro::Sidekiq.job_queue_latency` considers scheduled and retry sets, accepts `:skip_scheduled` / `:skip_retries`, accepts multiple queues, and infers all queues when none are given.
 - `HireFire::Macro::Sidekiq.job_queue_size` accepts `:server` to perform the lookup on the Redis server using Lua, and optimizes client-side counting of the scheduled and retry sets.
 - `HireFire::Macro::Resque.job_queue_size` considers scheduled (`resque-scheduler`) and failed (`resque-retry`) jobs.
@@ -134,7 +143,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Deprecated
 
 - Deprecate `HireFire::Resource` (use `HireFire`).
-- Deprecate the `.queue` and `.latency` macros across all adapters (use `.job_queue_size` / `.job_queue_latency`).
+- Deprecate the `.queue` macro across all adapters and `HireFire::Macro::Sidekiq.latency` (use `.job_queue_size` / `.job_queue_latency`).
 
 ### Removed
 
@@ -162,7 +171,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Support GoodJob > 2.2 where the `Job` class is renamed to `Execution`.
+- Support GoodJob 2.2+, where the `Job` class is renamed to `Execution`.
 
 ## [0.9.0] - 2020-10-17
 
@@ -194,6 +203,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.7.4] - 2020-01-29
 
+### Changed
+
+- Read the Bunny `x-max-priority` option from a symbol key (`"x-max-priority": 10`) instead of a string key.
+
 ### Fixed
 
 - Attempt to fix an issue where the STDOUT IO stream was closed for an unknown reason, causing errors in applications with `log_queue_metrics` enabled after a random period of time.
@@ -202,7 +215,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Add priority queue support for Bunny message count via the `x-max-priority` option (`HireFire::Macro::Bunny.queue(queue, amqp_url: url, "x-max-priority": 10)`).
+- Add priority queue support for Bunny message count via the `x-max-priority` option (`HireFire::Macro::Bunny.queue(queue, amqp_url: url, "x-max-priority" => 10)`).
 
 ## [0.7.2] - 2019-07-13
 

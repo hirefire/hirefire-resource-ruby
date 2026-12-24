@@ -149,6 +149,8 @@ jobs:
         with:
           ruby-version: "4.1"
       - name: Install dependencies
+        env:
+          BUNDLE_FROZEN: "true"
         run: bundle install
       - name: Verify tag is on master
         run: |

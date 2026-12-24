@@ -29,7 +29,7 @@ Collects HTTP request queue time, CPU activity, and job queue metrics (size, lat
 - Resque 2+ (size only, no job queue latency)
 - Que 1+
 - Queue Classic 4+
-- Bunny 2+ (size only, no job queue latency)
+- Bunny 2+ (size only, no job queue latency or running jobs)
 
 Hanami 3 requires Ruby 3.3+. The test suite runs against each supported major version, at or near its newest release. Older versions may still work, but are not officially supported.
 
@@ -43,7 +43,7 @@ Requires [Docker](https://www.docker.com/) and [mise](https://mise.jdx.dev/). Te
 
 - Run `bin/setup` to prepare the environment.
 - Run `bin/services up` / `bin/services down` to start / stop PostgreSQL, MongoDB, Redis, and RabbitMQ.
-- See `rake -T` for common tasks (`rake check`, `rake format`, `rake test`, `rake coverage`).
+- See `bundle exec rake -T` for common tasks (`bundle exec rake check`, `bundle exec rake format`, `bundle exec rake test`, `bundle exec rake coverage`).
 
 ## Release
 

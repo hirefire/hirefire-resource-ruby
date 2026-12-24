@@ -1,7 +1,7 @@
 test:
   adapter: postgresql
   host: 127.0.0.1
-  port: <%= ENV.fetch("POSTGRES_PORT", 5433) %>
+  port: <%= ENV.fetch("POSTGRES_PORT", 5432) %>
   database: rails_good_job_3_test_database
   username: <%= ENV.fetch("POSTGRES_USER", "postgres") %>
   password: <%= ENV.fetch("POSTGRES_PASSWORD", "postgres") %>

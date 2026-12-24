@@ -50,7 +50,6 @@ class HireFire::ReadmeSupportTest < Minitest::Test
     note = support_note
     ruby_versions = workflow_ruby_versions
     global_min = ruby_versions.min_by { |v| Gem::Version.new(v) }
-    rails8_workers = rails8_pinned_appraisals
     excludes = workflow_excludes
 
     appraisal_names.each do |appraisal|
@@ -60,11 +59,6 @@ class HireFire::ReadmeSupportTest < Minitest::Test
 
       family, major = appraisal.match(/\A(.+)_(\d+)\z/).captures
       label = family_label(family)
-      if rails8_workers.include?(appraisal)
-        assert_includes note, label
-        assert_includes note, "Ruby #{min_ruby}+"
-        next
-      end
 
       assert_match(
         /#{Regexp.escape(label)} #{major}.*Ruby #{Regexp.escape(min_ruby)}\+/,
@@ -130,16 +124,6 @@ class HireFire::ReadmeSupportTest < Minitest::Test
     workflow_source.scan(/- ruby-version: "([^"]+)"\n            appraisal: (\S+)/)
       .each_with_object(Hash.new { |h, k| h[k] = [] }) do |(ruby, appraisal), acc|
         acc[appraisal] << ruby
-      end
-  end
-
-  def rails8_pinned_appraisals
-    File.read(File.join(ROOT, "Appraisals"))
-      .scan(/appraise\s+"([^"]+)" do\n(.*?)end/m)
-      .filter_map do |name, body|
-        next if name == "default" || name.start_with?("rails_")
-
-        name if body.match?(/gem "rails", "~> 8"/)
       end
   end
 

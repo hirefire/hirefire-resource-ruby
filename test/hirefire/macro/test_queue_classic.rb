@@ -265,7 +265,6 @@ class HireFire::Macro::QCTest < Minitest::Test
       end
       Timeout.timeout(5) { live_ready.pop }
 
-      # First dead thread pruned by another thread's sample
       Thread.new { HireFire::Macro::QC.job_queue_size }.join
       assert_equal before + 2, own_connections
 
@@ -275,7 +274,6 @@ class HireFire::Macro::QCTest < Minitest::Test
       end.join
       assert_equal before + 1, settled_own_connections(before + 1)
 
-      # Second dead thread pruned by release
       Thread.new { HireFire::Macro::QC.job_queue_size }.join
       assert_equal before + 2, own_connections
 
@@ -305,11 +303,9 @@ class HireFire::Macro::QCTest < Minitest::Test
       sampler_result = Queue.new
       threads = []
 
-      # Forking thread opens a standalone adapter
       assert_equal 1, HireFire::Macro::QC.job_queue_size
       main_conn = current_qc_connection
 
-      # Separate sampler thread opens a standalone adapter
       threads << Thread.new do
         assert_equal 1, HireFire::Macro::QC.job_queue_size
         conn = current_qc_connection

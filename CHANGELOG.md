@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Automatic boot on Rails via `HireFire::Railtie` when a process name resolves (outside `rails console`).
 - `job_queue_working` macro and `skip_working: true` option on `job_queue_size` for Sidekiq, Solid Queue, Resque, Delayed Job, Que, Good Job, and Queue Classic (1.x supported `skip_working` on Sidekiq only).
 - `connection:` and `reuse_connection:` options on `HireFire::Macro::Bunny.job_queue_size`, plus `HIREFIRE_BUNNY_URL` and `HIREFIRE_AMQP_URL` for UI-configured Bunny sampling.
-- Official support for Ruby 4.0, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
+- Official support for Ruby 4.0 and 4.1, Sinatra 4, Hanami 3, Resque 3, Bunny 3, and Mongoid 9 for Delayed Job.
 - `min_priority` and `max_priority` options on Delayed Job `job_queue_size` and `job_queue_latency`.
 - Runtime dependency on `logger`, which is no longer a default gem in Ruby 4.0.
 

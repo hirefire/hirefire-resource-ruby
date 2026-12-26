@@ -30,7 +30,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@f884dc15baee04711bdc8ba045734660bee089a8 # v1.350.0
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
       - name: List matrix cells
         id: list
@@ -45,7 +45,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@f884dc15baee04711bdc8ba045734660bee089a8 # v1.350.0
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
       - name: Run check
         run: bundle exec rake check
@@ -109,6 +109,7 @@ jobs:
           - "3.3"
           - "3.4"
           - "4.0"
+          - "4.1"
         appraisal: ${{ fromJSON(needs.matrix.outputs.list) }}
         exclude:
           - ruby-version: "3.2"
@@ -146,7 +147,7 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@f884dc15baee04711bdc8ba045734660bee089a8 # v1.350.0
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
       - name: Install dependencies
         run: bundle install
       - name: Verify tag is on master

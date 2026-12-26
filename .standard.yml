@@ -1,1 +1,7 @@
 ruby_version: "3.2"
+default_ignores: false
+ignore:
+  - ".git/**/*"
+  - "node_modules/**/*"
+  - "vendor/**/*"
+  - "tmp/**/*"

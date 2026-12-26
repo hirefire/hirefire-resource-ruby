@@ -59,8 +59,14 @@ up() {
   fi
 
   if [ "$started" -eq 1 ] || [ ! -f .env ]; then
-    printf 'POSTGRES_PORT=%s\nMONGODB_PORT=%s\nREDIS_PORT=%s\nRABBITMQ_PORT=%s\nREDIS_URL=redis://127.0.0.1:%s/0\nAMQP_URL=amqp://guest:guest@127.0.0.1:%s\n' \
-      "$postgres_port" "$mongodb_port" "$redis_port" "$rabbitmq_port" "$redis_port" "$rabbitmq_port" > .env
+    cat > .env <<EOF
+POSTGRES_PORT=${postgres_port}
+MONGODB_PORT=${mongodb_port}
+REDIS_PORT=${redis_port}
+RABBITMQ_PORT=${rabbitmq_port}
+REDIS_URL=redis://127.0.0.1:${redis_port}/0
+AMQP_URL=amqp://guest:guest@127.0.0.1:${rabbitmq_port}
+EOF
   fi
 
   echo "PostgreSQL -> 127.0.0.1:${postgres_port}"

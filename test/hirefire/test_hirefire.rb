@@ -167,6 +167,22 @@ class HireFireTest < Minitest::Test
     end
   end
 
+  def test_configure_does_not_start_the_dispatcher_in_a_one_off_process_of_a_render_service
+    ENV["HIREFIRE_TOKEN"] = "test-token-value"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    HireFire::Dispatcher.any_instance.expects(:start).once
+
+    %w[job-d5abc1def2gh3ijk4lm0 bld-d5abc1def2gh3ijk4lm0 dce-d5abc1def2gh3ijk4lm0].each do |instance|
+      ENV["RENDER_INSTANCE_ID"] = instance
+      HireFire.configure { |config| config.dyno(instance) { 1 } }
+      HireFire.boot
+    end
+
+    ENV["RENDER_INSTANCE_ID"] = "srv-d5abc1def2gh3ijk4lm0-7c9d8f6b5-xk2lp"
+    HireFire.boot
+  end
+
   def test_configure_does_not_start_in_a_one_off_dyno_that_carries_an_app_wide_service_name
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["HIREFIRE_SERVICE_NAME"] = "web"

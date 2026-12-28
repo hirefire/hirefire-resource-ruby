@@ -305,6 +305,9 @@ class HireFire::ConfigurationTest < Minitest::Test
 
     ENV["DYNO"] = "web.1"
     assert @configuration.samples_requests?
+
+    ENV["RENDER_INSTANCE_ID"] = "job-d5abc1def2gh3ijk4lm0"
+    refute @configuration.samples_requests?
   end
 
   def test_requests_are_recorded_under_the_identity_read_at_the_last_dispatcher_start

@@ -240,6 +240,23 @@ class HireFire::IdentityTest < Minitest::Test
     assert HireFire::Identity.one_off?
   end
 
+  def test_one_off_is_true_for_the_jobs_builds_and_pre_deploy_commands_of_render
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
+    %w[job-d5abc1def2gh3ijk4lm0 bld-d5abc1def2gh3ijk4lm0 dce-d5abc1def2gh3ijk4lm0].each do |instance|
+      ENV["RENDER_INSTANCE_ID"] = instance
+      assert HireFire::Identity.one_off?, "#{instance} was not seen as a one-off process"
+    end
+  end
+
+  def test_one_off_is_false_for_the_instances_of_a_render_service
+    assert_equal %w[job- bld- dce-], HireFire::Identity::ONE_OFF_INSTANCES
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
+    ["srv-d5abc1def2gh3ijk4lm0-7c9d8f6b5-xk2lp", "srv-job-bld-dce-", "jobs", " ", nil].each do |instance|
+      ENV["RENDER_INSTANCE_ID"] = instance
+      refute HireFire::Identity.one_off?, "#{instance.inspect} was seen as a one-off process"
+    end
+  end
+
   def test_heroku_conflict_false_when_only_dyno_present
     ENV["DYNO"] = "web.1"
     refute HireFire::Identity.heroku_conflict?

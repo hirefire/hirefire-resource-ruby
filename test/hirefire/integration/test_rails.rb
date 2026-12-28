@@ -97,6 +97,13 @@ module HireFire
         assert_equal "not started with the Rails logger", railtie_boot("DYNO" => "release.7310")
       end
 
+      def test_railtie_boots_in_an_instance_of_a_render_service_and_not_in_its_build
+        service = {"RENDER_SERVICE_ID" => "srv-d5abc1def2gh3ijk4lm0", "RENDER_SERVICE_TYPE" => "web"}
+
+        assert_equal "started with the Rails logger", railtie_boot(service.merge("RENDER_INSTANCE_ID" => "srv-d5abc1def2gh3ijk4lm0-7c9d8f6b5-xk2lp"))
+        assert_equal "not started with the Rails logger", railtie_boot(service.merge("RENDER_INSTANCE_ID" => "bld-d5abc1def2gh3ijk4lm0"))
+      end
+
       def test_railtie_does_not_boot_in_a_console
         assert_equal "not started with the Rails logger", railtie_boot({"DYNO" => "web.1"}, "module Rails; class Console; end; end")
       end

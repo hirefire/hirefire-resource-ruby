@@ -33,7 +33,7 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_equal false, @configuration.log_queue_metrics
     assert @configuration.job_queues.none?
     assert_nil @configuration.token
-    assert_nil @configuration.http_name
+    assert_nil @configuration.process_name
     assert_empty @configuration.active_cpu_sources
     assert_instance_of HireFire::Dispatcher, @configuration.dispatcher
     assert_same @configuration.dispatcher, @configuration.dispatcher
@@ -48,7 +48,7 @@ class HireFire::ConfigurationTest < Minitest::Test
     @configuration.dyno("Web")
 
     refute @configuration.rqt_enabled?
-    assert_nil @configuration.http_name
+    assert_nil @configuration.process_name
     assert @configuration.job_queues.none?
     assert_equal 1, log.string.scan("config.dyno(:web) is deprecated").size
     assert_includes log.string, "You can remove"
@@ -145,12 +145,12 @@ class HireFire::ConfigurationTest < Minitest::Test
     log = capture_logs(@configuration)
 
     ENV["HIREFIRE_SERVICE_NAME"] = "x" * 128
-    assert_equal "x" * 128, @configuration.http_name
+    assert_equal "x" * 128, @configuration.process_name
     assert_empty log.string
 
     ENV["HIREFIRE_SERVICE_NAME"] = "x" * 129
     2.times do
-      assert_nil @configuration.http_name
+      assert_nil @configuration.process_name
       assert_nil @configuration.http_source
       assert_empty @configuration.active_cpu_sources
     end
@@ -176,7 +176,7 @@ class HireFire::ConfigurationTest < Minitest::Test
     ENV["DYNO"] = "worker.1"
     ENV["HIREFIRE_SERVICE_NAME"] = "web"
     @configuration.active_cpu_sources
-    @configuration.http_name
+    @configuration.process_name
     assert_equal 1, log.string.scan("[HireFire] HIREFIRE_SERVICE_NAME (web) does not match the Heroku DYNO prefix (worker).").size
     assert_includes log.string, "app-wide"
   end
@@ -186,7 +186,7 @@ class HireFire::ConfigurationTest < Minitest::Test
     ENV["HIREFIRE_SERVICE_NAME"] = "web\n[HireFire] forged"
     ENV["DYNO"] = "worker\r\n\u{85}bad.1"
 
-    @configuration.http_name
+    @configuration.process_name
 
     lines = log_lines(log)
     assert_equal 1, lines.size
@@ -229,7 +229,7 @@ class HireFire::ConfigurationTest < Minitest::Test
     ENV.delete("HIREFIRE_SERVICE_NAME")
     ENV["DYNO"] = "web.1"
     assert @configuration.rqt_enabled?
-    assert_equal "web", @configuration.http_name
+    assert_equal "web", @configuration.process_name
 
     ENV.delete("DYNO")
     ENV["RENDER_SERVICE_NAME"] = "worker"
@@ -239,16 +239,16 @@ class HireFire::ConfigurationTest < Minitest::Test
     ENV["RENDER_SERVICE_NAME"] = "api"
     ENV["RENDER_SERVICE_TYPE"] = "web"
     assert @configuration.rqt_enabled?
-    assert_equal "api", @configuration.http_name
+    assert_equal "api", @configuration.process_name
 
     ENV.delete("RENDER_SERVICE_NAME")
     ENV.delete("RENDER_SERVICE_TYPE")
     @configuration.mark_http_active!
     assert @configuration.rqt_enabled?
-    assert_nil @configuration.http_name
+    assert_nil @configuration.process_name
 
     ENV["DYNO"] = "worker.1"
-    assert_equal "worker", @configuration.http_name
+    assert_equal "worker", @configuration.process_name
   end
 
   def test_log_queue_metrics_warns_once_when_enabled_and_is_silent_when_false

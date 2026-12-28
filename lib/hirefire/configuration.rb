@@ -95,8 +95,14 @@ module HireFire
       !!@dispatcher&.active_for_fork?
     end
 
-    def http_name
-      soft_identity
+    def process_name
+      warn_heroku_conflict_once
+      name = HireFire::Identity.resolve
+      return if name.nil?
+      return name if name.bytesize <= Identity::MAX_NAME_BYTES
+
+      warn_identity_name_too_long_once(name)
+      nil
     end
 
     def mark_http_active!
@@ -108,7 +114,7 @@ module HireFire
     end
 
     def http_source
-      name = http_name
+      name = process_name
       if name.nil?
         warn_rqt_unresolved_once
         return nil
@@ -152,14 +158,14 @@ module HireFire
     end
 
     def active_cpu_sources
-      identity = soft_identity
-      if identity.nil?
+      name = process_name
+      if name.nil?
         warn_cpu_unresolved_once
         return []
       end
 
-      if @always_on_cpu.nil? || @always_on_cpu.name != identity
-        @always_on_cpu = Source::CPU.new(identity, buffer)
+      if @always_on_cpu.nil? || @always_on_cpu.name != name
+        @always_on_cpu = Source::CPU.new(name, buffer)
       end
       [@always_on_cpu]
     end
@@ -217,16 +223,6 @@ module HireFire
       end
 
       @job_queues << Source::JobQueue.new(name, &sampler)
-    end
-
-    def soft_identity
-      warn_heroku_conflict_once
-      name = HireFire::Identity.resolve
-      return if name.nil?
-      return name if name.bytesize <= Identity::MAX_NAME_BYTES
-
-      warn_identity_name_too_long_once(name)
-      nil
     end
 
     def warn_identity_name_too_long_once(name)

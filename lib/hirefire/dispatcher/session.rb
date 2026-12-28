@@ -303,7 +303,7 @@ module HireFire
       end
 
       def build_payload(data, trace)
-        liveness = configuration.http_name if configuration.rqt_enabled?
+        liveness = configuration.process_name if configuration.rqt_enabled?
         trace = nil unless @lease.trace?
 
         open_until = configuration.requests.open_until if liveness

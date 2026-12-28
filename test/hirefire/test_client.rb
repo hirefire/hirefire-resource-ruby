@@ -48,6 +48,30 @@ class HireFire::ClientTest < Minitest::Test
     end
   end
 
+  def test_request_lease_names_the_process_percent_encoded
+    stub_request(:post, "https://data.hirefire.io/metrics/lease").to_return(status: 200)
+    {
+      {"DYNO" => "worker_latency.1"} => "worker_latency",
+      {"RENDER_SERVICE_ID" => "srv-d5abc1def2gh3ijk4lm0"} => "srv-d5abc1def2gh3ijk4lm0",
+      {"HIREFIRE_SERVICE_NAME" => "Mail w\u00F6rker (1+1)/\r\nX: 100%"} => "Mail%20w%C3%B6rker%20%281%2B1%29%2F%0D%0AX%3A%20100%25"
+    }.each do |identity, name|
+      with_env(identity) { client.request_lease("abc123") }
+
+      assert_requested(:post, "https://data.hirefire.io/metrics/lease", headers: {"HireFire-Process-Name" => name})
+    end
+  end
+
+  def test_request_lease_sends_no_name_for_a_process_that_has_none_or_one_over_the_limit
+    stub_request(:post, "https://data.hirefire.io/metrics/lease").to_return(status: 200)
+
+    client.request_lease("abc123")
+    with_env("HIREFIRE_SERVICE_NAME" => "x" * 129) { client.request_lease("abc123") }
+
+    assert_requested(:post, "https://data.hirefire.io/metrics/lease", times: 2) do |request|
+      request.headers.keys.none? { |name| name.casecmp?("HireFire-Process-Name") }
+    end
+  end
+
   def test_submit_samples_returns_401_and_413_and_raises_on_other_non_2xx
     stub_request(:post, "https://data.hirefire.io/metrics/ingest")
       .to_return(status: 401, headers: {"HireFire-Dispatch-Frequency" => "30"})

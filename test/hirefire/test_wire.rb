@@ -119,7 +119,23 @@ class HireFire::WireTest < Minitest::Test
     assert_equal "hirefire-resource-ruby/#{HireFire::VERSION}", lease.header("User-Agent")
     assert_nil lease.header("HireFire-Agent")
     assert_match UUID, lease.header("HireFire-Process-ID")
+    assert_nil lease.header("HireFire-Process-Name")
     assert_match(/\A\[\{"name":"worker","metrics":\{"jqs":\{"\d{10}":42\}\}\}\]\z/, ingest.body)
+  end
+
+  def test_a_process_on_render_reports_as_the_id_of_its_service_and_samples_for_the_names_of_the_plan
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
+    ENV["RENDER_SERVICE_NAME"] = "worker-x1y2"
+    ENV["RENDER_SERVICE_TYPE"] = "web"
+    ENV["RENDER_INSTANCE_ID"] = "srv-d5abc1def2gh3ijk4lm0-7c9d8f6b5-xk2lp"
+    @lease = GRANT
+
+    HireFire.configure { |config| config.dyno(:worker) { 42 } }
+    lease = wait_for_request("/metrics/lease")
+    wait_for("a report of the sampler") { reports.any? { |report| report["name"] == "worker" } }
+
+    assert_equal "srv-d5abc1def2gh3ijk4lm0", lease.header("HireFire-Process-Name")
+    assert_equal ["srv-d5abc1def2gh3ijk4lm0", "worker"], reports.map { |report| report["name"] }.uniq.sort
   end
 
   def test_a_process_that_is_not_granted_the_lease_reports_no_job_metrics
@@ -512,6 +528,10 @@ class HireFire::WireTest < Minitest::Test
 
   def wait_for_request(path)
     wait_for("a request to #{path}") { @server.requests.find { |request| request.path == path } }
+  end
+
+  def reports
+    @server.requests.select { |request| request.path == "/metrics/ingest" }.flat_map { |request| JSON.parse(request.body) }
   end
 
   def wait_for_log(message, seconds: 5)

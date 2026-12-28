@@ -75,6 +75,7 @@ module HireFire
       request["User-Agent"] = "hirefire-resource-ruby/#{HireFire::VERSION}"
       request["Authorization"] = "Bearer #{token}"
       request["HireFire-Process-ID"] = process_id
+      request["HireFire-Process-Name"] = percent_encode(@configuration.process_name)
       execute(uri, request)
     end
 
@@ -209,6 +210,10 @@ module HireFire
 
     def token
       @configuration.token
+    end
+
+    def percent_encode(name)
+      URI.encode_www_form_component(name).gsub("+", "%20") if name
     end
 
     def require_token!

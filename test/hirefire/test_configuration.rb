@@ -232,16 +232,15 @@ class HireFire::ConfigurationTest < Minitest::Test
     assert_equal "web", @configuration.process_name
 
     ENV.delete("DYNO")
-    ENV["RENDER_SERVICE_NAME"] = "worker"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
     ENV["RENDER_SERVICE_TYPE"] = "worker"
     refute @configuration.rqt_enabled?
 
-    ENV["RENDER_SERVICE_NAME"] = "api"
     ENV["RENDER_SERVICE_TYPE"] = "web"
     assert @configuration.rqt_enabled?
-    assert_equal "api", @configuration.process_name
+    assert_equal "srv-d5abc1def2gh3ijk4lm0", @configuration.process_name
 
-    ENV.delete("RENDER_SERVICE_NAME")
+    ENV.delete("RENDER_SERVICE_ID")
     ENV.delete("RENDER_SERVICE_TYPE")
     @configuration.mark_http_active!
     assert @configuration.rqt_enabled?

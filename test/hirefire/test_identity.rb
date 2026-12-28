@@ -10,7 +10,7 @@ class HireFire::IdentityTest < Minitest::Test
   def test_explicit_service_name_wins
     ENV["HIREFIRE_SERVICE_NAME"] = "clock"
     ENV["DYNO"] = "web.1"
-    ENV["RENDER_SERVICE_NAME"] = "api"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
     assert_equal "clock", HireFire::Identity.resolve
   end
 
@@ -49,9 +49,12 @@ class HireFire::IdentityTest < Minitest::Test
     assert_equal "worker_latency", HireFire::Identity.resolve
   end
 
-  def test_falls_back_to_render_service_name
-    ENV["RENDER_SERVICE_NAME"] = "background-worker"
-    assert_equal "background-worker", HireFire::Identity.resolve
+  def test_falls_back_to_the_id_of_the_render_service_and_not_to_its_name
+    ENV["RENDER_SERVICE_NAME"] = "background-worker-x1y2"
+    assert_nil HireFire::Identity.resolve
+
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
+    assert_equal "srv-d5abc1def2gh3ijk4lm0", HireFire::Identity.resolve
   end
 
   def test_blank_values_are_ignored
@@ -69,8 +72,8 @@ class HireFire::IdentityTest < Minitest::Test
     assert_equal "worker", HireFire::Identity.resolve
 
     ENV["DYNO"] = nil
-    ENV["RENDER_SERVICE_NAME"] = "\tapi\t"
-    assert_equal "api", HireFire::Identity.resolve
+    ENV["RENDER_SERVICE_ID"] = "\tsrv-d5abc1def2gh3ijk4lm0\t"
+    assert_equal "srv-d5abc1def2gh3ijk4lm0", HireFire::Identity.resolve
   end
 
   def test_whitespace_only_identity_env_is_absent
@@ -102,9 +105,9 @@ class HireFire::IdentityTest < Minitest::Test
     refute HireFire::Identity.heroku_conflict?
   end
 
-  def test_heroku_dyno_takes_precedence_over_render_service_name
+  def test_heroku_dyno_takes_precedence_over_the_render_service
     ENV["DYNO"] = "worker.1"
-    ENV["RENDER_SERVICE_NAME"] = "api"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
     assert_equal "worker", HireFire::Identity.resolve
   end
 
@@ -160,7 +163,6 @@ class HireFire::IdentityTest < Minitest::Test
   end
 
   def test_platform_http_role_render_web_service_type
-    ENV["RENDER_SERVICE_NAME"] = "api"
     ENV["RENDER_SERVICE_TYPE"] = "web"
     assert HireFire::Identity.render_web_service?
     assert HireFire::Identity.platform_http_role?
@@ -171,13 +173,11 @@ class HireFire::IdentityTest < Minitest::Test
     assert HireFire::Identity.platform_http_role?
 
     ENV["DYNO"] = nil
-    ENV["RENDER_SERVICE_NAME"] = "api"
     ENV["RENDER_SERVICE_TYPE"] = "Web"
     assert HireFire::Identity.platform_http_role?
   end
 
   def test_platform_http_role_render_worker_type
-    ENV["RENDER_SERVICE_NAME"] = "worker"
     ENV["RENDER_SERVICE_TYPE"] = "worker"
     refute HireFire::Identity.render_web_service?
     refute HireFire::Identity.platform_http_role?
@@ -246,7 +246,6 @@ class HireFire::IdentityTest < Minitest::Test
   end
 
   def test_render_service_type_blank_is_not_web_role
-    ENV["RENDER_SERVICE_NAME"] = "api"
     ENV["RENDER_SERVICE_TYPE"] = "   "
     refute HireFire::Identity.render_web_service?
     refute HireFire::Identity.platform_http_role?

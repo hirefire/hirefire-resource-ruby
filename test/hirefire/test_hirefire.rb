@@ -127,7 +127,7 @@ class HireFireTest < Minitest::Test
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     HireFire::Dispatcher.any_instance.stubs(:start)
 
-    {"HIREFIRE_SERVICE_NAME" => "web\xFF", "DYNO" => "web\xFF.1", "RENDER_SERVICE_NAME" => "web\xFF"}.each do |key, value|
+    {"HIREFIRE_SERVICE_NAME" => "web\xFF", "DYNO" => "web\xFF.1", "RENDER_SERVICE_ID" => "web\xFF"}.each do |key, value|
       ENV[key] = value
 
       assert_equal "web\uFFFD", HireFire::Identity.resolve
@@ -1029,7 +1029,7 @@ class HireFireTest < Minitest::Test
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["RENDER_SERVICE_TYPE"] = "web"
-    ENV["RENDER_SERVICE_NAME"] = "web"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
     assert_nil HireFire.instance_variable_get(:@configuration)
 
     read_io, write_io = IO.pipe
@@ -1063,7 +1063,7 @@ class HireFireTest < Minitest::Test
     skip "Process.fork unavailable" unless Process.respond_to?(:fork)
     ENV["HIREFIRE_TOKEN"] = "test-token-value"
     ENV["RENDER_SERVICE_TYPE"] = "web"
-    ENV["RENDER_SERVICE_NAME"] = "web"
+    ENV["RENDER_SERVICE_ID"] = "srv-d5abc1def2gh3ijk4lm0"
     HireFire.configuration.logger = Logger.new(StringIO.new)
     refute HireFire.configuration.dispatcher_running?
 

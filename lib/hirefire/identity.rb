@@ -29,7 +29,7 @@ module HireFire
     end
 
     def render_service
-      Env["RENDER_SERVICE_NAME"]
+      Env["RENDER_SERVICE_ID"]
     end
 
     def heroku_conflict?
